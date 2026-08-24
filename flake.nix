@@ -22,6 +22,7 @@
         ./disko.nix
         ./configuration.nix
             ./chill.nix
+            ./chill-custom.nix
         ./services.nix
       ];
     };
