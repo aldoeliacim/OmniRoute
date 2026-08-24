@@ -1,0 +1,4 @@
+# Patches must keep their exact bytes: several freeimage patches carry CRLF
+# on purpose (upstream source is CRLF) and normalization would break them.
+pkgs/*.patch -text
+pkgs/*.diff -text
