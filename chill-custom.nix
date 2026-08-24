@@ -9,7 +9,13 @@ let
   chillPython = pkgs.python3.withPackages (ps: with ps; [ gunicorn flask requests stripe ]);
 in
 {
-  # ── chill-portal / chill-studio: static Go binaries, run as-is ──────────
+  # nix-ld: the chill-portal/studio Go binaries are DYNAMIC (link libc via
+  # /lib64/ld-linux-x86-64.so.2 — verified in the ELF interp). nix-ld shims
+  # that loader path for foreign binaries. Rebuild-from-source is the cleaner
+  # end state; the binaries' source lives in the chill repo — later.
+  programs.nix-ld.enable = true;
+
+  # ── chill-portal / chill-studio: foreign Go binaries via nix-ld ─────────
   systemd.services.chill-portal = {
     wantedBy = [ "multi-user.target" ];
     after = [ "network.target" ];
@@ -58,6 +64,8 @@ in
       ExecStart = "${pkgs.python3}/bin/python3 /usr/local/bin/chill_io_gate.py";
       Restart = "on-failure";
     };
+    # Script shells out to sqlite3 against jellyfin's DB (read in source).
+    path = [ pkgs.sqlite ];
   };
 
   # ── seerr-webhook: node relay ───────────────────────────────────────────
@@ -80,6 +88,6 @@ in
       ExecStart = "/opt/hal-kevin-monitor/monitor.sh";
       Restart = "on-failure";
     };
-    path = [ pkgs.bash pkgs.curl pkgs.jq ];
+    path = [ pkgs.bash pkgs.curl pkgs.jq pkgs.inotify-tools ];
   };
 }
