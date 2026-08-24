@@ -39,6 +39,7 @@
             ./chill-stats.nix
             ./quetzalogic-backend.nix
             ./arena101.nix
+            ./host-services.nix
         ./services.nix
       ];
     };
