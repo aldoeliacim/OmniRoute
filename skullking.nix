@@ -45,7 +45,12 @@ in
       # skullking itself was pip-installed EDITABLE against its own source
       # (verified via direct_url.json: "editable": true) — it's not a real
       # PyPI package, so pull it from the copied source tree, not a pin.
-      "$target/bin/pip" install -e /opt/skullking --no-deps --quiet
+      # pyproject.toml derives its version from git tags (setuptools-scm)
+      # but the source here has no .git dir (confirmed on the ORIGINAL host
+      # too, not an rsync omission) -> pin the version explicitly via the
+      # env var setuptools-scm itself documents for exactly this case.
+      SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SKULLKING=1.5.2 \
+        "$target/bin/pip" install -e /opt/skullking --no-deps --quiet
       touch "$marker"
     '';
   };
