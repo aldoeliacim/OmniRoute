@@ -284,7 +284,8 @@
     {
       "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
       "logo": {
-          "type": "nixos",
+          "type": "builtin",
+          "source": "nixos",
           "padding": {
               "top": 1
           }
