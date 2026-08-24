@@ -14,6 +14,7 @@
     wantedBy = [ "multi-user.target" ];
     after = [ "network-online.target" "whisper-tv.service" ];
     wants = [ "network-online.target" "whisper-tv.service" ];
+    environment.HAL_TV_WHISPER = "http://127.0.0.1:8082/inference";
     serviceConfig = {
       ExecStart = "${pkgs.python3}/bin/python3 /opt/hal_tv_brain.py";
       Restart = "always"; RestartSec = 5;
