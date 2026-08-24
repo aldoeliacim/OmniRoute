@@ -33,6 +33,7 @@
     recommendedTlsSettings = true;
     clientMaxBodySize = "20g";      # chill-studio uploads
     appendHttpConfig = ''
+      include /etc/nginx-migrated/conf.d/*.conf;
       include /etc/nginx-migrated/sites-enabled/*;
     '';
   };
@@ -49,7 +50,8 @@
   # line pointing at unreadable /root would only confuse things.
   system.activationScripts.nginxMigrated.text = ''
     rm -rf /etc/nginx-migrated
-    mkdir -p /etc/nginx-migrated/sites-enabled /etc/nginx-migrated/snippets
+    mkdir -p /etc/nginx-migrated/sites-enabled /etc/nginx-migrated/snippets /etc/nginx-migrated/conf.d
+    cp /opt/migration/nginx/conf.d/*.conf /etc/nginx-migrated/conf.d/ 2>/dev/null || true
     for f in /opt/migration/nginx/sites-enabled/*; do
       b=$(basename "$f")
       if [ -L "$f" ] && [ -e "/opt/migration/nginx/sites-available/$b" ]; then
