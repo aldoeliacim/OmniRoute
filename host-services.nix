@@ -89,7 +89,7 @@
       relayhost = [ "[smtp.email.mx-queretaro-1.oci.oraclecloud.com]:587" ];
       inet_interfaces = "loopback-only";   # tightened: old host had "all"
       smtp_sasl_auth_enable = "yes";
-      smtp_sasl_password_maps = "hash:/etc/postfix/sasl_passwd";
+      smtp_sasl_password_maps = "hash:/var/lib/postfix-secrets/sasl_passwd";
       smtp_sasl_security_options = "noanonymous";
       smtp_tls_security_level = "encrypt";
       sender_canonical_maps = "static:noreply@aldo.pw";
@@ -100,13 +100,17 @@
     root: eliacim@aldo.pw
   '';
 
-  # `hash:` maps are Berkeley DB, not plaintext — postfix silently fails SASL
-  # auth if only sasl_passwd exists without its compiled .db sibling.
+  # SASL creds live OUTSIDE /etc/postfix on purpose: the module owns that path
+  # as a symlink to /var/lib/postfix/conf, and a real directory there blocks
+  # it (postfix-setup then dies with "open /etc/postfix/main.cf: No such
+  # file"). `hash:` maps are Berkeley DB, so the plaintext needs postmap'ing
+  # or postfix fails SASL auth silently and alert mail dies in the queue.
   system.activationScripts.postfixSaslDb.text = ''
-    if [ -f /etc/postfix/sasl_passwd ]; then
-      chmod 600 /etc/postfix/sasl_passwd
-      ${pkgs.postfix}/bin/postmap hash:/etc/postfix/sasl_passwd || true
-      chmod 600 /etc/postfix/sasl_passwd.db 2>/dev/null || true
+    if [ -f /var/lib/postfix-secrets/sasl_passwd ]; then
+      chmod 700 /var/lib/postfix-secrets
+      chmod 600 /var/lib/postfix-secrets/sasl_passwd
+      ${pkgs.postfix}/bin/postmap hash:/var/lib/postfix-secrets/sasl_passwd || true
+      chmod 600 /var/lib/postfix-secrets/sasl_passwd.db 2>/dev/null || true
     fi
   '';
 
