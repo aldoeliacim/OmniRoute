@@ -74,8 +74,9 @@ in
     # torch's XPU wheel bundles its OWN SYCL/level-zero runtime inside the
     # venv (lib/libsycl.so.9 etc.) — raw ExecStart bypasses venv activation,
     # so that path is never on the loader search path without this.
-    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.zlib ] + ":/opt/hal-tts/venv/lib";
+    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.zlib pkgs.ffmpeg.lib ] + ":/opt/hal-tts/venv/lib";
     environment.NUMBA_CACHE_DIR = "/var/lib/hal-voice/numba-cache";
+    path = [ pkgs.ffmpeg ];  # pydub shells out to it for audio decode/encode
     serviceConfig = {
       WorkingDirectory = "/opt/hal-tts";
       ExecStart = "/opt/hal-tts/venv/bin/python /opt/hal-tts/f5_service.py";
