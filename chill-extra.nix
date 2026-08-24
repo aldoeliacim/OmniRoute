@@ -1,19 +1,13 @@
 # jfa-go + retro-station + voice stack. All from CT102, payloads in /opt.
-{ config, pkgs, lib, ... }:
+{ config, pkgs, lib, nixpkgs-esde, ... }:
+let
+  # es-de from the pinned pre-removal tree — its own deps, its own consent.
+  pkgs-esde = import nixpkgs-esde {
+    system = "x86_64-linux";
+    config.allowInsecurePredicate = p: (p.pname or "") == "freeimage";
+  };
+in
 {
-  # Vendored from nixpkgs f7d573e6ce (last commit before es-de removal over
-  # freeimage CVEs). Explicit, auditable acceptance: this box's ES-DE parses
-  # OUR OWN rom art, not untrusted internet images — CVE surface accepted.
-  # Drop when nixpkgs reinstates es-de against a patched freeimage.
-  # The formal consent switch for the vendored freeimage (nix refuses to
-  # eval insecure-marked pkgs otherwise). Scoped to exactly this version.
-  nixpkgs.config.permittedInsecurePackages = [
-    "freeimage-3.18.0-unstable-2024-04-18"
-  ];
-  nixpkgs.overlays = [ (final: prev: rec {
-    freeimage-vendored = final.callPackage ./pkgs/freeimage.nix { };
-    es-de = final.callPackage ./pkgs/es-de.nix { freeimage = freeimage-vendored; };
-  }) ];
   # ── jfa-go: Arch binary under nix-ld (runs, verified). ──────────────────
   # ponytail: foreign binary; package with buildGoModule when it breaks.
   users.users.jfa-go = { isSystemUser = true; group = "jfa-go"; home = "/var/lib/jfa-go"; };
@@ -37,7 +31,7 @@
   services.pipewire = { enable = true; alsa.enable = true; pulse.enable = true; };
   users.users.aldo.extraGroups = [ "seat" "input" "video" "render" "audio" ];
   environment.systemPackages = with pkgs; [
-    cage es-de retroarch dolphin-emu pcsx2 grim
+    cage pkgs-esde.emulationstation-de retroarch dolphin-emu pcsx2 grim
   ];
   systemd.services.retro-station = {
     wantedBy = [ "multi-user.target" ];
