@@ -143,6 +143,13 @@
                                       # XPU (needs Level-Zero, not OpenCL) silently
                                       # saw device count 0 without this explicit ref.
       level-zero                     # the loader itself (libze_loader.so)
+      intel-graphics-compiler        # libigc.so.2 / libigdfcl.so.2 — JIT
+                                      # compiler the GPU driver calls into to
+                                      # build kernels at runtime. Listed as a
+                                      # BUILD dep of compute-runtime already,
+                                      # but that doesn't put it on the runtime
+                                      # lib path — needs its own explicit ref,
+                                      # same pattern as .drivers above.
     ];
   };
 
