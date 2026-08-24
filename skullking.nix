@@ -4,7 +4,10 @@
 # mongodb + redis, all native/nixpkgs — no foreign binaries needed here.
 { config, pkgs, lib, ... }:
 let
-  py = pkgs.python312;
+  # Source venv was python3.13 (verified: .venv/lib/python3.13/site-packages
+  # on the old host) — pyyaml_ft==8.0.0 in the freeze requires >=3.13 and
+  # doesn't resolve under 3.12. Match the real source, not a guess.
+  py = pkgs.python313;
 in
 {
   users.users.skullking = { isSystemUser = true; group = "skullking"; home = "/var/lib/skullking"; };
