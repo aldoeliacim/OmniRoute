@@ -1,0 +1,76 @@
+# f5-arc + gsv-arc — HAL's Arc-GPU voice stack. Native venvs, not nix-ld.
+#
+# WHY NOT nixpkgs.python3Packages.torch: nixpkgs' torch has no Intel XPU
+# build variant (CUDA/ROCm/CPU only). PyTorch itself ships XPU wheels only
+# via its own index (download.pytorch.org/whl/xpu) — pip is the only real
+# distribution channel for this, upstream, not a shortcut I invented.
+#
+# Requirements files (f5/gsv-requirements.txt) are the EXACT freeze of the
+# CT102 venvs (site-packages dist-info, 181/228 pkgs) — same torch==2.13.0+xpu
+# both services were proven to run on before tonight, not a guessed version.
+{ config, pkgs, lib, ... }:
+{
+  users.users.hal-voice = { isSystemUser = true; group = "hal-voice"; home = "/var/lib/hal-voice"; };
+  users.groups.hal-voice = {};
+
+  # Provision each venv once, idempotently: skip if the marker file (written
+  # only on a clean pip install) already exists, so a switch doesn't re-pull
+  # ~10GB of wheels every activation.
+  systemd.services.hal-voice-venvs-provision = {
+    description = "Provision f5-arc/gsv-arc python venvs (one-time, idempotent)";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "f5-arc.service" "gsv-arc.service" ];
+    serviceConfig = { Type = "oneshot"; RemainAfterExit = true; User = "root"; };
+    path = [ pkgs.python3 ];
+    script = ''
+      set -eu
+      for name in f5:hal-tts gsv:GPT-SoVITS; do
+        tag=''${name%%:*}; dir=''${name##*:}
+        target=/opt/$dir/venv
+        marker=$target/.nix-provisioned
+        if [ -f "$marker" ]; then continue; fi
+        echo "provisioning $tag venv at $target"
+        ${pkgs.python3}/bin/python3 -m venv "$target"
+        "$target/bin/pip" install --upgrade pip --quiet
+        "$target/bin/pip" install \
+          --index-url https://download.pytorch.org/whl/xpu \
+          --extra-index-url https://pypi.org/simple \
+          -r /etc/hal-voice/$tag-requirements.txt --quiet
+        touch "$marker"
+      done
+    '';
+  };
+
+  environment.etc."hal-voice/f5-requirements.txt".source = ./f5-requirements.txt;
+  environment.etc."hal-voice/gsv-requirements.txt".source = ./gsv-requirements.txt;
+
+  systemd.services.f5-arc = {
+    description = "F5-Spanish HAL voice (warm) on Arc B580 XPU";
+    after = [ "network.target" "hal-voice-venvs-provision.service" ];
+    requires = [ "hal-voice-venvs-provision.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      WorkingDirectory = "/opt/hal-tts";
+      ExecStart = "/opt/hal-tts/venv/bin/python /opt/hal-tts/f5_service.py";
+      Restart = "always"; RestartSec = 10;
+      TimeoutStartSec = 300;  # model load ~60s, same as the old unit
+      User = "hal-voice";
+      SupplementaryGroups = [ "video" "render" ];  # Arc GPU access
+    };
+  };
+
+  systemd.services.gsv-arc = {
+    description = "GPT-SoVITS HAL English voice (warm) on Arc B580 XPU";
+    after = [ "network.target" "hal-voice-venvs-provision.service" ];
+    requires = [ "hal-voice-venvs-provision.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      WorkingDirectory = "/opt/GPT-SoVITS";
+      ExecStart = "/opt/GPT-SoVITS/venv/bin/python api_v2.py -a 0.0.0.0 -p 9880 -c GPT_SoVITS/configs/tts_infer.yaml";
+      Restart = "always"; RestartSec = 10;
+      TimeoutStartSec = 300;
+      User = "hal-voice";
+      SupplementaryGroups = [ "video" "render" ];
+    };
+  };
+}

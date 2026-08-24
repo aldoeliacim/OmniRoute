@@ -34,6 +34,7 @@
         ./ingress.nix
             ./observ.nix
             ./hal-compute.nix
+            ./hal-voice.nix
         ./services.nix
       ];
     };
