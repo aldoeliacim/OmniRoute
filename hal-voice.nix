@@ -30,6 +30,7 @@
         marker=$target/.nix-provisioned
         if [ -f "$marker" ]; then continue; fi
         echo "provisioning $tag venv at $target"
+        rm -rf "$target"  # wipe any partial venv from a prior failed attempt
         ${pkgs.python3}/bin/python3 -m venv "$target"
         "$target/bin/pip" install --upgrade pip --quiet
         "$target/bin/pip" install \
