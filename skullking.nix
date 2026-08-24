@@ -42,6 +42,10 @@ in
       ${py}/bin/python3 -m venv "$target"
       "$target/bin/pip" install --upgrade pip --quiet
       "$target/bin/pip" install -r /etc/skullking/requirements.txt --quiet
+      # skullking itself was pip-installed EDITABLE against its own source
+      # (verified via direct_url.json: "editable": true) — it's not a real
+      # PyPI package, so pull it from the copied source tree, not a pin.
+      "$target/bin/pip" install -e /opt/skullking --no-deps --quiet
       touch "$marker"
     '';
   };

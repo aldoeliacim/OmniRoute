@@ -210,7 +210,6 @@ setuptools==82.0.0
 shellingham==1.5.4
 simple_websocket==1.1.0
 six==1.17.0
-skullking==1.5.2
 smmap==5.0.2
 sortedcontainers==2.4.0
 stable_baselines3==2.7.1
