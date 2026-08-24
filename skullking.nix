@@ -31,10 +31,21 @@ in
     description = "Provision skullking python venv (one-time, idempotent)";
     wantedBy = [ "multi-user.target" ];
     before = [ "skullking.service" ];
-    serviceConfig = { Type = "oneshot"; RemainAfterExit = true; };
+    serviceConfig = { Type = "oneshot"; RemainAfterExit = true; User = "skullking"; };
     path = [ py pkgs.gcc pkgs.gnumake pkgs.pkg-config ];
     script = ''
       set -eu
+      # pyproject.toml's [tool.hatch.version] derives version from git tags
+      # (source = "vcs") but the deployed tree has no .git dir (true on the
+      # ORIGINAL host too, not an rsync omission). hatch-vcs's sanctioned
+      # escape hatch is fallback-version — added idempotently here (not a
+      # one-off hand edit) so a future re-copy from source doesn't drop it.
+      # An env var (SETUPTOOLS_SCM_PRETEND_VERSION_FOR_*) was tried first
+      # and did NOT reach pip's isolated build subprocess reliably; editing
+      # pyproject.toml directly is the fix that actually verified working.
+      if ! grep -q fallback-version /opt/skullking/pyproject.toml; then
+        sed -i '/^source = "vcs"$/a fallback-version = "1.5.2"' /opt/skullking/pyproject.toml
+      fi
       target=/opt/skullking/.venv
       marker=$target/.nix-provisioned
       if [ -f "$marker" ]; then exit 0; fi
@@ -45,12 +56,7 @@ in
       # skullking itself was pip-installed EDITABLE against its own source
       # (verified via direct_url.json: "editable": true) — it's not a real
       # PyPI package, so pull it from the copied source tree, not a pin.
-      # pyproject.toml derives its version from git tags (setuptools-scm)
-      # but the source here has no .git dir (confirmed on the ORIGINAL host
-      # too, not an rsync omission) -> pin the version explicitly via the
-      # env var setuptools-scm itself documents for exactly this case.
-      SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SKULLKING=1.5.2 \
-        "$target/bin/pip" install -e /opt/skullking --no-deps --quiet
+      "$target/bin/pip" install -e /opt/skullking --no-deps --quiet
       touch "$marker"
     '';
   };
