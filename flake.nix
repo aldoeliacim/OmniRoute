@@ -12,7 +12,7 @@
     # (libtiff.dev_private private headers, OpenEXR2 half.h layout) which
     # current nixpkgs no longer provides. Pull the whole pinned tree instead;
     # the closure is isolated to the es-de package, nothing else uses it.
-    nixpkgs-esde.url = "github:NixOS/nixpkgs/f7d573e6ce9153b7dbeec3d2a4d25feb2be93ac0";
+    nixpkgs-esde.url = "github:NixOS/nixpkgs/f7d573e6ce44e78ce164777b4328427e3577588c";
     # sops-nix intentionally NOT included yet. It was here to feed a Nextcloud
     # admin password — but the audit showed CT100 runs Immich, not Nextcloud,
     # and nothing in this config currently needs a secret. Add it back the day
