@@ -136,9 +136,13 @@
       intel-media-driver
       vpl-gpu-rt          # QSV / oneVPL runtime for Xe
       libvdpau-va-gl
-      intel-compute-runtime  # OpenCL/Level-Zero GPU COMPUTE (torch XPU,
-                              # f5-arc/gsv-arc) — separate from media-driver,
-                              # which only covers VA-API decode/encode.
+      intel-compute-runtime          # OpenCL (default 'out' output)
+      intel-compute-runtime.drivers  # Level-Zero backend (libze_intel_gpu.so) —
+                                      # SEPARATE output from 'out'; extraPackages
+                                      # only wires the default output, so torch
+                                      # XPU (needs Level-Zero, not OpenCL) silently
+                                      # saw device count 0 without this explicit ref.
+      level-zero                     # the loader itself (libze_loader.so)
     ];
   };
 
