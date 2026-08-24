@@ -6,9 +6,16 @@
 # distribution channel for this, upstream, not a shortcut I invented.
 #
 # Requirements files (f5/gsv-requirements.txt) are the EXACT freeze of the
-# CT102 venvs (site-packages dist-info, 181/228 pkgs) — same torch==2.13.0+xpu
+# CT102 venvs (site-packages dist-info, 164/211 pkgs) — same torch==2.13.0+xpu
 # both services were proven to run on before tonight, not a guessed version.
 { config, pkgs, lib, ... }:
+let
+  # pkgs.python3 floats to whatever this nixpkgs tree's default is (3.14
+  # here) — the XPU wheels are cp312-only and the original venvs were 3.12.
+  # Pin explicitly; a floating default silently breaks this the next time
+  # nixpkgs bumps its python3 alias.
+  py = pkgs.python312;
+in
 {
   users.users.hal-voice = { isSystemUser = true; group = "hal-voice"; home = "/var/lib/hal-voice"; };
   users.groups.hal-voice = {};
@@ -21,7 +28,10 @@
     wantedBy = [ "multi-user.target" ];
     before = [ "f5-arc.service" "gsv-arc.service" ];
     serviceConfig = { Type = "oneshot"; RemainAfterExit = true; User = "root"; };
-    path = [ pkgs.python3 pkgs.gcc pkgs.gnumake pkgs.pkg-config ];
+    path = [ py pkgs.gcc pkgs.gnumake pkgs.pkg-config ];
+    # libstdc++.so.6 for C-extension builds (pyopenjtalk etc.) that spawn
+    # subprocesses expecting a normal FHS runtime linker path.
+    environment.LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
     script = ''
       set -eu
       for name in f5:hal-tts gsv:GPT-SoVITS; do
@@ -31,7 +41,7 @@
         if [ -f "$marker" ]; then continue; fi
         echo "provisioning $tag venv at $target"
         rm -rf "$target"  # wipe any partial venv from a prior failed attempt
-        ${pkgs.python3}/bin/python3 -m venv "$target"
+        ${py}/bin/python3 -m venv "$target"
         "$target/bin/pip" install --upgrade pip --quiet
         # numpy has no wheel on the pytorch xpu index and pip's resolver can
         # pick the sdist there instead of PyPI's real wheel (NixOS has no
@@ -55,6 +65,7 @@
     after = [ "network.target" "hal-voice-venvs-provision.service" ];
     requires = [ "hal-voice-venvs-provision.service" ];
     wantedBy = [ "multi-user.target" ];
+    environment.LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
     serviceConfig = {
       WorkingDirectory = "/opt/hal-tts";
       ExecStart = "/opt/hal-tts/venv/bin/python /opt/hal-tts/f5_service.py";
@@ -70,6 +81,7 @@
     after = [ "network.target" "hal-voice-venvs-provision.service" ];
     requires = [ "hal-voice-venvs-provision.service" ];
     wantedBy = [ "multi-user.target" ];
+    environment.LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
     serviceConfig = {
       WorkingDirectory = "/opt/GPT-SoVITS";
       ExecStart = "/opt/GPT-SoVITS/venv/bin/python api_v2.py -a 0.0.0.0 -p 9880 -c GPT_SoVITS/configs/tts_infer.yaml";
