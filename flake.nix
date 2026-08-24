@@ -38,6 +38,7 @@
             ./skullking.nix
             ./chill-stats.nix
             ./quetzalogic-backend.nix
+            ./arena101.nix
         ./services.nix
       ];
     };

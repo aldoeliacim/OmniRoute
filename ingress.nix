@@ -67,6 +67,14 @@
       -e 's|/etc/nginx/snippets/|/etc/nginx-migrated/snippets/|g' \
       /etc/nginx-migrated/sites-enabled/* /etc/nginx-migrated/snippets/* 2>/dev/null || true
 
+    # arena101 bound :8080 on the OLD host, where qbittorrent lived in a
+    # SEPARATE container netns so they never collided. Native on one box they
+    # do — and the arena101 vhost was live-serving qBittorrent's WebUI to the
+    # public internet. arena101 moves to :8095 (see arena101.nix).
+    ${pkgs.gnused}/bin/sed -i \
+      -e '/server_name arena101/,/^}/ s|proxy_pass http://127\.0\.0\.1:8080;|proxy_pass http://127.0.0.1:8095;|' \
+      /etc/nginx-migrated/sites-enabled/* 2>/dev/null || true
+
     ${pkgs.gnused}/bin/sed '/^credentials-file:/d' /etc/cloudflared/config.yml \
       > /etc/cloudflared/config-noCredsLine.yml
   '';
