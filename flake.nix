@@ -24,6 +24,7 @@
             ./chill.nix
             ./chill-custom.nix
             ./chill-extra.nix
+            ./ingress.nix
         ./services.nix
       ];
     };
