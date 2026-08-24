@@ -14,6 +14,10 @@ in
   ];
 
   services.mongodb.enable = true;
+  # mongodb's nixpkgs package carries the SSPL license, flagged unfree by
+  # default. Scoped predicate (not a blanket allowUnfree) — only this
+  # package gets the exception, everything else stays gated normally.
+  nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "mongodb" ];
   services.redis.servers.skullking = {
     enable = true;
     port = 6379;
