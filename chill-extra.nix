@@ -5,6 +5,11 @@
   # freeimage CVEs). Explicit, auditable acceptance: this box's ES-DE parses
   # OUR OWN rom art, not untrusted internet images — CVE surface accepted.
   # Drop when nixpkgs reinstates es-de against a patched freeimage.
+  # The formal consent switch for the vendored freeimage (nix refuses to
+  # eval insecure-marked pkgs otherwise). Scoped to exactly this version.
+  nixpkgs.config.permittedInsecurePackages = [
+    "freeimage-3.18.0-unstable-2024-04-18"
+  ];
   nixpkgs.overlays = [ (final: prev: rec {
     freeimage-vendored = final.callPackage ./pkgs/freeimage.nix { };
     es-de = final.callPackage ./pkgs/es-de.nix { freeimage = freeimage-vendored; };
