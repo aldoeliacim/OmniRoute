@@ -83,9 +83,10 @@
   # (:587; :25 is blocked outbound).
   services.postfix = {
     enable = true;
-    relayHost = "smtp.email.mx-queretaro-1.oci.oraclecloud.com";
-    relayPort = 587;
-    config = {
+    settings.main = {
+      # relayHost/relayPort were removed in this nixpkgs; the replacement is
+      # settings.main.relayhost, which takes a list of host:port entries.
+      relayhost = [ "[smtp.email.mx-queretaro-1.oci.oraclecloud.com]:587" ];
       inet_interfaces = "loopback-only";   # tightened: old host had "all"
       smtp_sasl_auth_enable = "yes";
       smtp_sasl_password_maps = "hash:/etc/postfix/sasl_passwd";
@@ -97,6 +98,16 @@
   };
   environment.etc."aliases".text = ''
     root: eliacim@aldo.pw
+  '';
+
+  # `hash:` maps are Berkeley DB, not plaintext — postfix silently fails SASL
+  # auth if only sasl_passwd exists without its compiled .db sibling.
+  system.activationScripts.postfixSaslDb.text = ''
+    if [ -f /etc/postfix/sasl_passwd ]; then
+      chmod 600 /etc/postfix/sasl_passwd
+      ${pkgs.postfix}/bin/postmap hash:/etc/postfix/sasl_passwd || true
+      chmod 600 /etc/postfix/sasl_passwd.db 2>/dev/null || true
+    fi
   '';
 
   # ── fail2ban ──────────────────────────────────────────────────────────────
