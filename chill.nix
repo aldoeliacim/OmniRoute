@@ -47,6 +47,13 @@
     };
   };
 
+  # ── immich (was CT100 "cloud") ──────────────────────────────────────────
+  services.immich = {
+    enable = true;
+    port = 2283;
+    openFirewall = true;
+  };
+
   # Media group: every service that reads/writes /chill needs group access
   # exactly like the container's shared-gid arrangement.
   users.groups.chill.members = [

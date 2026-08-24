@@ -1,6 +1,14 @@
 # jfa-go + retro-station + voice stack. All from CT102, payloads in /opt.
 { config, pkgs, lib, ... }:
 {
+  # Vendored from nixpkgs f7d573e6ce (last commit before es-de removal over
+  # freeimage CVEs). Explicit, auditable acceptance: this box's ES-DE parses
+  # OUR OWN rom art, not untrusted internet images — CVE surface accepted.
+  # Drop when nixpkgs reinstates es-de against a patched freeimage.
+  nixpkgs.overlays = [ (final: prev: rec {
+    freeimage-vendored = final.callPackage ./pkgs/freeimage.nix { };
+    es-de = final.callPackage ./pkgs/es-de.nix { freeimage = freeimage-vendored; };
+  }) ];
   # ── jfa-go: Arch binary under nix-ld (runs, verified). ──────────────────
   # ponytail: foreign binary; package with buildGoModule when it breaks.
   users.users.jfa-go = { isSystemUser = true; group = "jfa-go"; home = "/var/lib/jfa-go"; };
@@ -24,7 +32,7 @@
   services.pipewire = { enable = true; alsa.enable = true; pulse.enable = true; };
   users.users.aldo.extraGroups = [ "seat" "input" "video" "render" "audio" ];
   environment.systemPackages = with pkgs; [
-    cage emulationstation-de retroarch dolphin-emu pcsx2 grim
+    cage es-de retroarch dolphin-emu pcsx2 grim
   ];
   systemd.services.retro-station = {
     wantedBy = [ "multi-user.target" ];
@@ -59,7 +67,7 @@
   systemd.services.whisper-arc = {
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
-      ExecStart = "/opt/whisper.cpp/build/bin/whisper-server -m /opt/whisper.cpp/models/ggml-large-v3-turbo-q8_0.bin --host 127.0.0.1 --port 8081";
+      ExecStart = "${pkgs.whisper-cpp}/bin/whisper-server -m /opt/whisper.cpp/models/ggml-large-v3-turbo-q8_0.bin --host 127.0.0.1 --port 8081";
       Restart = "on-failure";
     };
   };
