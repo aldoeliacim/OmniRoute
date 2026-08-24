@@ -33,6 +33,7 @@
         ./chill-extra.nix
         ./ingress.nix
             ./observ.nix
+            ./hal-compute.nix
         ./services.nix
       ];
     };
