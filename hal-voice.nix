@@ -19,6 +19,9 @@ in
 {
   users.users.hal-voice = { isSystemUser = true; group = "hal-voice"; home = "/var/lib/hal-voice"; };
   users.groups.hal-voice = {};
+  systemd.tmpfiles.rules = [
+    "d /var/lib/hal-voice/numba-cache 0750 hal-voice hal-voice -"
+  ];
 
   # Provision each venv once, idempotently: skip if the marker file (written
   # only on a clean pip install) already exists, so a switch doesn't re-pull
@@ -68,7 +71,8 @@ in
     # torch's XPU wheel bundles its OWN SYCL/level-zero runtime inside the
     # venv (lib/libsycl.so.9 etc.) — raw ExecStart bypasses venv activation,
     # so that path is never on the loader search path without this.
-    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ] + ":/opt/hal-tts/venv/lib";
+    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.zlib ] + ":/opt/hal-tts/venv/lib";
+    environment.NUMBA_CACHE_DIR = "/var/lib/hal-voice/numba-cache";
     serviceConfig = {
       WorkingDirectory = "/opt/hal-tts";
       ExecStart = "/opt/hal-tts/venv/bin/python /opt/hal-tts/f5_service.py";
@@ -84,7 +88,8 @@ in
     after = [ "network.target" "hal-voice-venvs-provision.service" ];
     requires = [ "hal-voice-venvs-provision.service" ];
     wantedBy = [ "multi-user.target" ];
-    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ] + ":/opt/GPT-SoVITS/venv/lib";
+    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.zlib ] + ":/opt/GPT-SoVITS/venv/lib";
+    environment.NUMBA_CACHE_DIR = "/var/lib/hal-voice/numba-cache";
     serviceConfig = {
       WorkingDirectory = "/opt/GPT-SoVITS";
       ExecStart = "/opt/GPT-SoVITS/venv/bin/python api_v2.py -a 0.0.0.0 -p 9880 -c GPT_SoVITS/configs/tts_infer.yaml";
