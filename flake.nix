@@ -36,6 +36,8 @@
             ./hal-compute.nix
             ./hal-voice.nix
             ./skullking.nix
+            ./chill-stats.nix
+            ./quetzalogic-backend.nix
         ./services.nix
       ];
     };
