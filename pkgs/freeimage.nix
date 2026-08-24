@@ -75,7 +75,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   buildInputs = [
     libtiff
-    libtiff.dev_private
+    libtiff.dev
     libpng
     zlib
     libwebp
@@ -83,7 +83,7 @@ stdenv.mkDerivation (finalAttrs: {
     openexr
     openjpeg
     libjpeg
-    libjpeg.dev_private
+    libjpeg.dev
     jxrlib
   ];
 
