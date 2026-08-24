@@ -21,6 +21,7 @@
         disko.nixosModules.disko
         ./disko.nix
         ./configuration.nix
+            ./chill.nix
         ./services.nix
       ];
     };
