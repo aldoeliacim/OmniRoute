@@ -20,7 +20,10 @@ in
   users.users.hal-voice = { isSystemUser = true; group = "hal-voice"; home = "/var/lib/hal-voice"; };
   users.groups.hal-voice = {};
   systemd.tmpfiles.rules = [
+    "d /var/lib/hal-voice 0750 hal-voice hal-voice -"
     "d /var/lib/hal-voice/numba-cache 0750 hal-voice hal-voice -"
+    "d /var/lib/hal-voice/.cache 0750 hal-voice hal-voice -"
+    "d /var/lib/hal-voice/.config 0750 hal-voice hal-voice -"
   ];
 
   # Provision each venv once, idempotently: skip if the marker file (written
