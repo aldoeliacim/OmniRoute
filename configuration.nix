@@ -25,11 +25,22 @@
   # transcode, Vulkan and compute all work. Flat CCS is a real loss, but it is
   # an allocation-efficiency feature, not a functional gate.
   #
-  # THE UPGRADE: when nixpkgs bumps zfs_unstable past the 2.4.3 tag (OpenZFS
-  # master already declares Linux-Maximum: 7.2), this becomes a one-line change
-  # to linuxPackages_7_2. The NixOS ZFS module asserts kernel/module
-  # compatibility, so a premature bump fails the BUILD — it cannot break boot.
-  boot.kernelPackages = pkgs.linuxPackages_6_18;
+  # Kernel 6.12 LTS — NOT 6.18, and the reason is measured, not preference:
+  # on 6.18.45 the BCM57416's bnxt_en driver fails `bnxt_alloc_mem err:
+  # ffffffea` (-EINVAL) on BOTH ports the moment ANY config brings the link
+  # up — verified identical across three separate journald boots on this
+  # exact machine, with a plain-DHCP config (so it is not the bridge). The
+  # NIC works on Proxmox's 7.0.14 kernel, so the regression window is
+  # 6.18 ≤ bug < 7.0. ZFS 2.4.3 builds against 6.12 (broken="" verified) but
+  # caps below 7.1, so 6.12 is the newest kernel where BOTH the NIC and ZFS
+  # work today.
+  #
+  # COST: the Arc B580's bmg_desc in 6.12 is a stub (no has_flat_ccs, no G21,
+  # no thermal mailbox). Acceptable: the GPU consumer (dionysus/Jellyfin) is
+  # not migrated yet. When nixpkgs ZFS supports 7.1+, one-line bump fixes the
+  # GPU fully AND clears the bnxt window. The ZFS module asserts kernel
+  # compatibility, so a premature bump fails the BUILD, never the boot.
+  boot.kernelPackages = pkgs.linuxPackages_6_12;
 
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
@@ -134,7 +145,77 @@
   hardware.rasdaemon.enable = true;
 
   # ── network ───────────────────────────────────────────────────────────────
+  # Carried over from Proxmox's /etc/network/interfaces (saved in
+  # docs/hardware/pve-guest-configs/network-interfaces.txt):
+  #
+  #   auto vmbr0
+  #   iface vmbr0 inet static
+  #       address 192.168.1.1/24
+  #       gateway 192.168.1.254
+  #       bridge-ports lan0
+  #
+  # The FIRST install shipped `networking.useNetworkd = true` and NOTHING else,
+  # so systemd-networkd came up managing no interfaces and the box booted with
+  # no address at all. That is the whole reason this file exists in this shape.
+  #
+  # It is a BRIDGE, not a plain address, and the name matters: all 8 guests
+  # have `net0: ...,bridge=vmbr0,...`. Keeping the name means their configs
+  # port across unchanged.
+  #
+  # `lan0` was a Proxmox-era persistent rename of the onboard BCM57416 port.
+  # NOT reproduced here by MAC, deliberately: I never recorded lan0's MAC while
+  # the old system was up, and the only candidate I had was a guess derived by
+  # decrementing the BMC's (9c:6b:00:f4:39:35). A wrong MAC means the .link file
+  # matches nothing, the bridge gets no port, and the box boots headless again —
+  # exactly the failure this section exists to fix.
+  #
+  # So the bridge matches the onboard NIC by DRIVER instead, which is true
+  # regardless of naming or PCI order. Both BCM57416 ports use bnxt_en; the
+  # second is unplugged (`Link detected: no`), so enslaving both is harmless
+  # and the bridge comes up on whichever is live.
+  #
+  # ponytail: driver-match enslaves both onboard ports. Pin by MAC with a
+  # systemd.network.links entry once the real address is read off the booted
+  # system — `ip -o link show` on first successful boot.
   networking.useNetworkd = true;
+  networking.useDHCP = false;
+
+  systemd.network = {
+    enable = true;
+
+    netdevs."20-vmbr0" = {
+      netdevConfig = {
+        Name = "vmbr0";
+        Kind = "bridge";
+      };
+    };
+
+    networks."30-onboard" = {
+      # Match by NAME, not Driver=. Driver=bnxt_en silently matched nothing on
+      # the first real boot (journal: vmbr0 configured, physical NICs never
+      # touched, bridge portless). Names are proven stable across all logged
+      # boots: enp66s0f0np0 / enp66s0f1np1 (PCI path 42:00.x doesn't shift).
+      # Real MACs, from the 6.12 boot journal, if a stricter pin is ever
+      # wanted: 9c:6b:00:f4:2a:31 (port0), 9c:6b:00:f4:30:33 (port1).
+      matchConfig.Name = "enp66s0f*";
+      networkConfig.Bridge = "vmbr0";
+      linkConfig.RequiredForOnline = "no";
+    };
+
+    networks."40-vmbr0" = {
+      matchConfig.Name = "vmbr0";
+      address = [ "192.168.1.1/24" ];
+      routes = [ { Gateway = "192.168.1.254"; } ];
+      networkConfig = {
+        DNS = [ "192.168.1.254" "1.1.1.1" ];
+        # Single-port bridge, no guests during boot: don't stall ~30s waiting
+        # for STP convergence before the link is usable.
+        ConfigureWithoutCarrier = true;
+      };
+      linkConfig.RequiredForOnline = "routable";
+    };
+  };
+
   networking.nftables.enable = true;
 
   services.tailscale.enable = true;

@@ -57,7 +57,11 @@
     # (default "https://localhost:9091"), so a plain assignment collides.
     # Needed: Cockpit validates the Host header, and this is reached over
     # Tailscale as huitecoya, not as localhost.
-    settings.WebService.Origins = lib.mkForce "https://huitecoya:9091 https://localhost:9091";
+    # Origins is checked on the login WebSocket, not the page load — a missing
+    # origin means the page renders and login silently fails. List every way
+    # this box is actually reached: tailnet IP, LAN IP, name, localhost.
+    settings.WebService.Origins = lib.mkForce
+      "https://100.64.0.9:9091 https://192.168.1.1:9091 https://huitecoya:9091 https://localhost:9091";
   };
 
   # ── incus ─────────────────────────────────────────────────────────────────
