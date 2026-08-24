@@ -24,7 +24,7 @@
   services.pipewire = { enable = true; alsa.enable = true; pulse.enable = true; };
   users.users.aldo.extraGroups = [ "seat" "input" "video" "render" "audio" ];
   environment.systemPackages = with pkgs; [
-    cage es-de retroarch dolphin-emu pcsx2 grim
+    cage emulationstation-de retroarch dolphin-emu pcsx2 grim
   ];
   systemd.services.retro-station = {
     wantedBy = [ "multi-user.target" ];

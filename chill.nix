@@ -16,7 +16,7 @@
   services.prowlarr.enable = true;
   services.bazarr.enable = true;
 
-  services.jellyseerr = {
+  services.seerr = {
     # nixpkgs ships this as the seerr fork (pkg name seerr-3.4.1) under the
     # jellyseerr module name. State dir /var/lib/jellyseerr — CT102's
     # /var/lib/seerr is restored there.
