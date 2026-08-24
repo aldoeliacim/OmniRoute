@@ -80,5 +80,18 @@
       http_port = 3000;
       http_addr = "127.0.0.1";
     };
+    # NixOS 26.05+ requires an explicit key (no more silent default). Using
+    # the OLD CT103 default verbatim (it never set its own — confirmed via
+    # grafana.ini, no secret_key line) so the RESTORED DB's encrypted
+    # datasource secrets still decrypt. A fresh random key would silently
+    # break every saved datasource password.
+    settings.security.secret_key = "$__file{/etc/observ-secrets/grafana-secret-key}";
   };
+
+  # Content was seeded once by hand (CT103's original default key, so the
+  # restored DB's encrypted secrets keep decrypting). `z` only fixes
+  # ownership/mode on boot — never truncates, unlike tmpfiles type `f`.
+  systemd.tmpfiles.rules = [
+    "z /etc/observ-secrets/grafana-secret-key 0400 grafana grafana -"
+  ];
 }
