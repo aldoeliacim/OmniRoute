@@ -136,6 +136,9 @@
       intel-media-driver
       vpl-gpu-rt          # QSV / oneVPL runtime for Xe
       libvdpau-va-gl
+      intel-compute-runtime  # OpenCL/Level-Zero GPU COMPUTE (torch XPU,
+                              # f5-arc/gsv-arc) — separate from media-driver,
+                              # which only covers VA-API decode/encode.
     ];
   };
 

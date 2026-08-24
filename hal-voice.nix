@@ -65,7 +65,10 @@ in
     after = [ "network.target" "hal-voice-venvs-provision.service" ];
     requires = [ "hal-voice-venvs-provision.service" ];
     wantedBy = [ "multi-user.target" ];
-    environment.LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
+    # torch's XPU wheel bundles its OWN SYCL/level-zero runtime inside the
+    # venv (lib/libsycl.so.9 etc.) — raw ExecStart bypasses venv activation,
+    # so that path is never on the loader search path without this.
+    environment.LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ] + ":/opt/hal-tts/venv/lib";
     serviceConfig = {
       WorkingDirectory = "/opt/hal-tts";
       ExecStart = "/opt/hal-tts/venv/bin/python /opt/hal-tts/f5_service.py";
@@ -81,7 +84,7 @@ in
     after = [ "network.target" "hal-voice-venvs-provision.service" ];
     requires = [ "hal-voice-venvs-provision.service" ];
     wantedBy = [ "multi-user.target" ];
-    environment.LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
+    environment.LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ] + ":/opt/GPT-SoVITS/venv/lib";
     serviceConfig = {
       WorkingDirectory = "/opt/GPT-SoVITS";
       ExecStart = "/opt/GPT-SoVITS/venv/bin/python api_v2.py -a 0.0.0.0 -p 9880 -c GPT_SoVITS/configs/tts_infer.yaml";
