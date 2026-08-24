@@ -32,6 +32,7 @@
         ./chill-custom.nix
         ./chill-extra.nix
         ./ingress.nix
+            ./observ.nix
         ./services.nix
       ];
     };
