@@ -53,7 +53,11 @@
   services.cockpit = {
     enable = true;
     port = 9091;
-    settings.WebService.Origins = "https://huitecoya:9091";
+    # mkForce because the module itself defines Origins at normal priority
+    # (default "https://localhost:9091"), so a plain assignment collides.
+    # Needed: Cockpit validates the Host header, and this is reached over
+    # Tailscale as huitecoya, not as localhost.
+    settings.WebService.Origins = lib.mkForce "https://huitecoya:9091 https://localhost:9091";
   };
 
   # ── incus ─────────────────────────────────────────────────────────────────

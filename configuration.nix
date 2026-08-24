@@ -2,14 +2,34 @@
 { config, pkgs, lib, ... }:
 {
   # ── boot ──────────────────────────────────────────────────────────────────
-  # 7.0, not 7.1: zfs_2_4 declares kernelMaxSupportedMajorMinor = "7.0", and
-  # verified in drivers/gpu/drm/xe/xe_pci.c at tag v7.0 that bmg_desc already
-  # carries has_flat_ccs, both power/thermal mailboxes, fan control and the
-  # BATTLEMAGE_G21 subplatform, with 0xE20B present in INTEL_BMG_G21_IDS.
-  # 7.1 adds only MULTI_LRC_MASK (throughput, not a functionality gate).
-  # Bump this line when zfs raises its ceiling — the ZFS module asserts
-  # compatibility, so a premature bump fails the BUILD, it cannot break boot.
-  boot.kernelPackages = pkgs.linuxPackages_7_0;
+  # Kernel 6.18 — the newest kernel ZFS 2.4.3 actually builds against.
+  #
+  # Verified in the locked nixpkgs, not assumed: linux_7_0 and linux_6_19 are
+  # REMOVED (EOL upstream); zfs_2_4 and zfs_unstable both report broken=1 for
+  # 7.1 and 7.2, because both pin the `zfs-2.4.3` tag whose META says
+  # Linux-Maximum: 7.0.
+  #
+  # `enableUnsupportedExperimentalKernel` exists in generic.nix but is NOT
+  # reachable from here: it is a parameter of the inner builder, passed as a
+  # second positional argument by 2_4.nix, so neither `.override` nor
+  # callPackage threads it through — both still yield broken=1 (tested).
+  # `overrideAttrs` on meta.broken would only hide the flag without passing
+  # --enable-linux-experimental, which is worse than not doing it.
+  #
+  # WHAT 6.18 COSTS, measured rather than guessed: bmg_desc gains has_flat_ccs
+  # and the BATTLEMAGE_G21 subplatform after 6.18. Grepping the whole xe driver
+  # at v7.1, BATTLEMAGE_G21 appears in exactly two places — its own definition,
+  # and one branch in xe_hwmon.c adjusting a PCIe temperature-sensor bitfield
+  # offset. Nothing in xe_gt, xe_guc, xe_display, workarounds or tuning. The
+  # card (0xE20B) is in INTEL_BMG_IDS at 6.18 and XE_BATTLEMAGE exists, so
+  # transcode, Vulkan and compute all work. Flat CCS is a real loss, but it is
+  # an allocation-efficiency feature, not a functional gate.
+  #
+  # THE UPGRADE: when nixpkgs bumps zfs_unstable past the 2.4.3 tag (OpenZFS
+  # master already declares Linux-Maximum: 7.2), this becomes a one-line change
+  # to linuxPackages_7_2. The NixOS ZFS module asserts kernel/module
+  # compatibility, so a premature bump fails the BUILD — it cannot break boot.
+  boot.kernelPackages = pkgs.linuxPackages_6_18;
 
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
