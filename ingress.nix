@@ -34,15 +34,33 @@
   networking.firewall.allowedTCPPorts = [ 80 443 ];
 
   # Activation: place migrated vhosts where nginx includes them, with old
-  # guest addresses rewritten to their new local homes.
+  # guest addresses rewritten to their new local homes. `-L` on the copy:
+  # the old sites-enabled entries are SYMLINKS into sites-available (which
+  # doesn't exist here) — dereference them so nginx gets real files.
   system.activationScripts.nginxMigrated.text = ''
+    rm -rf /etc/nginx-migrated
     mkdir -p /etc/nginx-migrated
-    cp -r /opt/migration/nginx/sites-enabled /etc/nginx-migrated/ 2>/dev/null || true
-    cp -r /opt/migration/nginx/snippets /etc/nginx-migrated/ 2>/dev/null || true
+    cp -rL /opt/migration/nginx/sites-enabled /etc/nginx-migrated/ 2>/dev/null || true
+    cp -r  /opt/migration/nginx/snippets      /etc/nginx-migrated/ 2>/dev/null || true
     ${pkgs.gnused}/bin/sed -i \
       -e 's|192\.168\.1\.3:|127.0.0.1:|g' \
       -e 's|192\.168\.1\.2:|127.0.0.1:|g' \
       -e 's|/etc/nginx/snippets/|/etc/nginx-migrated/snippets/|g' \
       /etc/nginx-migrated/sites-enabled/* /etc/nginx-migrated/snippets/* 2>/dev/null || true
   '';
+
+  # cloudflared: /root/.cloudflared is NOT nix-managed and gets wiped/ignored
+  # across activations — the credentials file must be placed by an
+  # activation script (persistent, idempotent) not a one-off manual copy.
+  system.activationScripts.cloudflaredCreds.text = ''
+    mkdir -p /root/.cloudflared
+    cp -a /etc/cloudflared/5361b254-30ca-4d46-be56-d4003f64ee86.json /root/.cloudflared/ 2>/dev/null || true
+  '';
+
+  # jfa-go writes a config backup INTO its own config dir on every start —
+  # that dir must stay writable by the service, not root-owned 755.
+  systemd.tmpfiles.rules = [
+    "d /etc/jfa-go 0750 jfa-go jfa-go -"
+  ];
+
 }
