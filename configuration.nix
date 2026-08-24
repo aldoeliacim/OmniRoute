@@ -272,7 +272,41 @@
     zfs smartmontools nvme-cli ipmitool
     pciutils usbutils ethtool
     rsync curl jq
+    fastfetch
   ];
+
+  # fastfetch config. Placed under /etc/xdg (which is in XDG_CONFIG_DIRS by
+  # default on NixOS) rather than /etc/fastfetch — upstream docs only ever
+  # promise ~/.config/fastfetch and the XDG search path, never a bare /etc.
+  # "$schema" takes the raw URL as a plain string; editors resolve it for
+  # IntelliSense, fastfetch never fetches it at runtime.
+  environment.etc."xdg/fastfetch/config.jsonc".text = ''
+    {
+      "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+      "logo": {
+          "type": "nixos",
+          "padding": {
+              "top": 1
+          }
+      },
+      "modules": [
+          "title",
+          "separator",
+          "os",
+          "host",
+          "kernel",
+          "uptime",
+          "packages",
+          "shell",
+          "terminal",
+          "cpu",
+          "gpu",
+          "memory",
+          "break",
+          "colors"
+      ]
+    }
+  '';
 
   system.stateVersion = "25.11";
 }
