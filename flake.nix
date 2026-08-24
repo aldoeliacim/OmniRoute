@@ -23,6 +23,7 @@
         ./configuration.nix
             ./chill.nix
             ./chill-custom.nix
+            ./chill-extra.nix
         ./services.nix
       ];
     };
