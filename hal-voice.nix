@@ -21,7 +21,7 @@
     wantedBy = [ "multi-user.target" ];
     before = [ "f5-arc.service" "gsv-arc.service" ];
     serviceConfig = { Type = "oneshot"; RemainAfterExit = true; User = "root"; };
-    path = [ pkgs.python3 ];
+    path = [ pkgs.python3 pkgs.gcc pkgs.gnumake pkgs.pkg-config ];
     script = ''
       set -eu
       for name in f5:hal-tts gsv:GPT-SoVITS; do
@@ -33,6 +33,11 @@
         rm -rf "$target"  # wipe any partial venv from a prior failed attempt
         ${pkgs.python3}/bin/python3 -m venv "$target"
         "$target/bin/pip" install --upgrade pip --quiet
+        # numpy has no wheel on the pytorch xpu index and pip's resolver can
+        # pick the sdist there instead of PyPI's real wheel (NixOS has no
+        # C toolchain by default -> sdist build fails). Install it FIRST
+        # from plain PyPI so the xpu-index pass never touches it.
+        "$target/bin/pip" install "$(grep '^numpy==' /etc/hal-voice/$tag-requirements.txt)" --quiet
         "$target/bin/pip" install \
           --index-url https://download.pytorch.org/whl/xpu \
           --extra-index-url https://pypi.org/simple \
