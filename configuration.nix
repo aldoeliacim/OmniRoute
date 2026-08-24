@@ -1,0 +1,163 @@
+# huitecoya — host configuration.
+{ config, pkgs, lib, ... }:
+{
+  # ── boot ──────────────────────────────────────────────────────────────────
+  # 7.0, not 7.1: zfs_2_4 declares kernelMaxSupportedMajorMinor = "7.0", and
+  # verified in drivers/gpu/drm/xe/xe_pci.c at tag v7.0 that bmg_desc already
+  # carries has_flat_ccs, both power/thermal mailboxes, fan control and the
+  # BATTLEMAGE_G21 subplatform, with 0xE20B present in INTEL_BMG_G21_IDS.
+  # 7.1 adds only MULTI_LRC_MASK (throughput, not a functionality gate).
+  # Bump this line when zfs raises its ceiling — the ZFS module asserts
+  # compatibility, so a premature bump fails the BUILD, it cannot break boot.
+  boot.kernelPackages = pkgs.linuxPackages_7_0;
+
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+  boot.loader.systemd-boot.configurationLimit = 20;
+
+  boot.supportedFilesystems = [ "zfs" ];
+  boot.zfs.package = pkgs.zfs_2_4;
+  boot.zfs.forceImportRoot = false;
+
+  # The three data pools. Exported cleanly before the board swap, so no -f and
+  # no hostid complaints on import.
+  boot.zfs.extraPools = [ "chill" "cloud" "scratch" ];
+
+  boot.kernelParams = [
+    # DMA passthrough for host devices; VFIO devices still get translation.
+    "iommu=pt"
+    "amd_iommu=on"
+  ];
+
+  # 64 GiB ARC on a 224 GiB box (7 DIMMs — A1 pulled, see architecture doc).
+  boot.extraModprobeConfig = ''
+    options zfs zfs_arc_max=68719476736
+    options zfs zfs_scan_vdev_limit=67108864
+    options zfs zfs_vdev_scrub_max_active=6
+  '';
+
+  # ── identity ──────────────────────────────────────────────────────────────
+  networking.hostName = "huitecoya";
+  # ZFS requires a stable hostId; changing it later makes the pools look
+  # foreign and demand -f on import. So it gets picked once, deliberately.
+  # 0xfee1dead is LINUX_REBOOT_MAGIC1 (include/uapi/linux/reboot.h) — the
+  # value the kernel demands before it will honour reboot(). Fitting for a
+  # box whose whole selling point is that a bad rebuild is one reboot away
+  # from being undone.
+  networking.hostId = "fee1dead";
+
+  time.timeZone = "America/Mexico_City";
+
+  # ── nix ───────────────────────────────────────────────────────────────────
+  nix.settings = {
+    experimental-features = [ "nix-command" "flakes" ];
+    auto-optimise-store = true;
+    max-jobs = "auto";
+  };
+  nix.gc = {
+    automatic = true;
+    dates = "weekly";
+    options = "--delete-older-than 30d";
+  };
+
+  # ── the P4608 is one card: mirror the ESP or lose bootability ────────────
+  # ZFS mirroring protects the root filesystem, not the bootloader. Without
+  # this, losing the half that holds /boot leaves an intact pool on an
+  # unbootable machine.
+  systemd.services.sync-esp = {
+    description = "Mirror ESP to the second P4608 half";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "local-fs.target" ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.rsync}/bin/rsync -a --delete /boot/ /boot-fallback/
+    '';
+  };
+  systemd.timers.sync-esp = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = { OnCalendar = "daily"; Persistent = true; };
+  };
+
+  # ── scrubs ────────────────────────────────────────────────────────────────
+  # chill previously took 29 DAYS to scrub at stock tunables, which meant the
+  # monthly schedule overlapped itself and the pool was effectively never
+  # verified end to end. The raised scan limits above fix the throughput;
+  # monthly is then a real cadence rather than an aspiration.
+  services.zfs.autoScrub = {
+    enable = true;
+    interval = "monthly";
+    pools = [ "rpool" "chill" "cloud" "scratch" ];
+  };
+  services.zfs.autoSnapshot = {
+    enable = true;
+    frequent = 4; hourly = 24; daily = 7; weekly = 4; monthly = 3;
+  };
+
+  # ── hardware ──────────────────────────────────────────────────────────────
+  hardware.enableRedistributableFirmware = true;
+  hardware.cpu.amd.updateMicrocode = true;
+
+  # Arc B580 (Battlemage G21). On the host, so Jellyfin opens /dev/dri
+  # directly — no VFIO, no container passthrough, no ReBAR-into-guest problem.
+  hardware.graphics = {
+    enable = true;
+    extraPackages = with pkgs; [
+      intel-media-driver
+      vpl-gpu-rt          # QSV / oneVPL runtime for Xe
+      libvdpau-va-gl
+    ];
+  };
+
+  # ── RAS ───────────────────────────────────────────────────────────────────
+  # A1 is being pulled, but keep the collector: it is how the next memory fault
+  # gets caught early rather than found as corruption.
+  hardware.rasdaemon.enable = true;
+
+  # ── network ───────────────────────────────────────────────────────────────
+  networking.useNetworkd = true;
+  networking.nftables.enable = true;
+
+  services.tailscale.enable = true;
+
+  networking.firewall = {
+    enable = true;
+    trustedInterfaces = [ "tailscale0" ];
+    allowedTCPPorts = [ 22 ];
+  };
+
+  # ── access ────────────────────────────────────────────────────────────────
+  services.openssh = {
+    enable = true;
+    settings = {
+      PasswordAuthentication = false;
+      PermitRootLogin = "prohibit-password";
+    };
+  };
+
+  users.users.aldo = {
+    isNormalUser = true;
+    extraGroups = [ "wheel" "incus-admin" "video" "render" ];
+    openssh.authorizedKeys.keys = [
+      # Aldo's canonical key — Eliacim, his actual workstation. This is the one
+      # that matters: it is where he sits.
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO7H+MVIeUiFPAiMeQoFDPbEDh98YK6dPAPzPhSeEdjy wsl@Eliacim"
+      # Aldo from quetzalogic — secondary, but a real second way in if the
+      # workstation is unavailable. Two independent keys means a lost laptop is
+      # not a BMC-console rescue.
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINWhBKKVS/2mYa5dPpaKkTKsHJ7adj5/3lKqYLFKZ0bB aldo@quetzalogic"
+      # hal-agent — me, from quetzalogic. Needed for the ~16 scripts that ssh in.
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKCj7TqAKSQfch/OSJd4yET/aJ+ucbuGaICeIQy+sGpi hal-agent@quetzalogic"
+    ];
+  };
+
+  security.sudo.wheelNeedsPassword = false;
+
+  environment.systemPackages = with pkgs; [
+    git vim htop tmux
+    zfs smartmontools nvme-cli ipmitool
+    pciutils usbutils ethtool
+    rsync curl jq
+  ];
+
+  system.stateVersion = "25.11";
+}

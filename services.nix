@@ -1,0 +1,112 @@
+# huitecoya — services and virtualisation.
+#
+# Grounded in the guest audit of 2026-08-24 (docs/hardware/guest-audit-2026-08-24.md),
+# which read the enabled systemd units INSIDE each image rather than trusting
+# container names. That audit invalidated four earlier assumptions, so nothing
+# here is inferred from a hostname.
+#
+#   CT100 cloud   → Immich (docker-compose)          → COLLAPSES to host
+#   CT102 dionysus→ 24 units, 8+ with no packaging   → Incus
+#   CT103 observ  → VictoriaMetrics/Logs + grafana   → Incus (no VM/VL modules)
+#   CT104         → Firecrawl + Arena gates, 96 GB   → Incus
+#   CT105         → hal-tv, whisper-tv, zeroclaw     → Incus
+#   CT110         → 4 CI tenants, one paying client  → Incus
+#   CT115         → DDSMarketing CI runner           → Incus
+#   CT101         → Win11 VM                         → Incus
+#   CT107         → discarded (Minecraft is on OCI)
+{ config, pkgs, lib, ... }:
+{
+  # ── the one genuine collapse: Immich (was CT100) ──────────────────────────
+  # A single service with a clean nixpkgs module and its data already on the
+  # `cloud` pool — the only pool here with real redundancy (a true mirror).
+  # Everything else in the fleet is either a multi-service tangle or client
+  # work that wants its own trust boundary.
+  services.immich = {
+    enable = true;
+    mediaLocation = "/cloud/immich";
+    openFirewall = false;          # reached over tailscale0, a trusted iface
+  };
+  # Immich transcodes video thumbnails; same Arc, same device groups.
+  users.users.immich.extraGroups = [ "video" "render" ];
+
+  # ── host-level observability ──────────────────────────────────────────────
+  # NOT a replacement for CT103: that box runs VictoriaMetrics + VictoriaLogs,
+  # neither of which has a nixpkgs module, so it stays an instance. This is
+  # only the node exporter so huitecoya itself is scrapeable by it.
+  services.prometheus.exporters.node = {
+    enable = true;
+    enabledCollectors = [ "systemd" "zfs" ];
+    port = 9100;
+    listenAddress = "0.0.0.0";     # CT103's vmagent scrapes this
+  };
+
+  # ── cross-compilation on the host ─────────────────────────────────────────
+  # aarch64 builds for the OCI boxes, first-class instead of a hand-rolled
+  # toolchain inside a container.
+  boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
+  nix.settings.trusted-users = [ "aldo" ];
+
+  # ── management UI ─────────────────────────────────────────────────────────
+  # The BMC covers hardware only — power, KVM console, sensors, SEL. It knows
+  # nothing about instances or services. These two together cover what the
+  # Proxmox web UI actually did, split across two panes.
+  services.cockpit = {
+    enable = true;
+    port = 9091;
+    settings.WebService.Origins = "https://huitecoya:9091";
+  };
+
+  # ── incus ─────────────────────────────────────────────────────────────────
+  virtualisation.incus = {
+    enable = true;
+    package = pkgs.incus;          # 7.3.0 (stable, not LTS) — native-context GPU
+    ui.enable = true;              # incus-ui-canonical
+
+    preseed = {
+      storage_pools = [{
+        name = "default";
+        driver = "zfs";
+        # rpool/incus, created by disko with mountpoint=none. NEVER a pool root
+        # and never chill/cloud/scratch: upstream states Incus deletes datasets
+        # it believes it owns.
+        config.source = "rpool/incus";
+      }];
+      networks = [{
+        name = "incusbr0";
+        type = "bridge";
+        config = { "ipv4.address" = "10.10.10.1/24"; "ipv4.nat" = "true"; };
+      }];
+      profiles = [{
+        name = "default";
+        devices = {
+          eth0 = { name = "eth0"; network = "incusbr0"; type = "nic"; };
+          root = { path = "/"; pool = "default"; type = "disk"; };
+        };
+      }];
+    };
+  };
+
+  # ── the GPU still goes into a container ──────────────────────────────────
+  # Jellyfin lives inside dionysus alongside 23 other units, so passthrough is
+  # NOT eliminated by this migration. My earlier claim that it was is withdrawn.
+  # It does improve: Incus has a typed `gpu` device, which replaces the current
+  # raw `lxc.mount.entry: /dev/dri` plus manual gid/mode juggling:
+  #
+  #   incus config device add dionysus gpu gpu \
+  #     gputype=physical pci=0000:83:00.0
+  #
+  # Better ergonomics and typed options (gid/mode/uid), same underlying model.
+
+  # ── instances are deliberately NOT declared here ──────────────────────────
+  # Seven Incus instances get restored from /cloud/pve-migration-backup by hand.
+  # That is not a gap in this config — a Debian/Arch/Windows guest is imperative
+  # under any host OS, NixOS included. Declaring them here would buy nothing and
+  # imply a reproducibility that does not exist.
+  #
+  # Restore order (dependencies first):
+  #   102 dionysus  — media + chill-* stack, needs /chill and the GPU device
+  #   103 observ    — scrapes everything else, bring up early
+  #   104, 105      — compute; 105 carries hal-tv + whisper
+  #   110, 115      — CI runners (client work: verify tokens before starting)
+  #   101 windows   — last, nothing depends on it
+}
