@@ -35,6 +35,7 @@
             ./observ.nix
             ./hal-compute.nix
             ./hal-voice.nix
+            ./skullking.nix
         ./services.nix
       ];
     };

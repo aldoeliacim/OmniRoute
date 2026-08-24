@@ -1,0 +1,61 @@
+# Skull King backend (skullking.aldo.pw) — lived directly on the old
+# Proxmox HOST rootfs (not in any CT), which is why it was missed until the
+# ingress sweep caught its vhost proxying to a dead :8000. FastAPI +
+# mongodb + redis, all native/nixpkgs — no foreign binaries needed here.
+{ config, pkgs, lib, ... }:
+let
+  py = pkgs.python312;
+in
+{
+  users.users.skullking = { isSystemUser = true; group = "skullking"; home = "/var/lib/skullking"; };
+  users.groups.skullking = {};
+  systemd.tmpfiles.rules = [
+    "d /var/lib/skullking 0750 skullking skullking -"
+  ];
+
+  services.mongodb.enable = true;
+  services.redis.servers.skullking = {
+    enable = true;
+    port = 6379;
+    bind = "127.0.0.1";
+  };
+
+  systemd.services.skullking-venv-provision = {
+    description = "Provision skullking python venv (one-time, idempotent)";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "skullking.service" ];
+    serviceConfig = { Type = "oneshot"; RemainAfterExit = true; };
+    path = [ py pkgs.gcc pkgs.gnumake pkgs.pkg-config ];
+    script = ''
+      set -eu
+      target=/opt/skullking/.venv
+      marker=$target/.nix-provisioned
+      if [ -f "$marker" ]; then exit 0; fi
+      rm -rf "$target"
+      ${py}/bin/python3 -m venv "$target"
+      "$target/bin/pip" install --upgrade pip --quiet
+      "$target/bin/pip" install -r /etc/skullking/requirements.txt --quiet
+      touch "$marker"
+    '';
+  };
+
+  environment.etc."skullking/requirements.txt".source = ./skullking-requirements.txt;
+
+  systemd.services.skullking = {
+    description = "Skull King Backend";
+    after = [ "network.target" "mongodb.service" "redis-skullking.service" "skullking-venv-provision.service" ];
+    wants = [ "mongodb.service" "redis-skullking.service" ];
+    requires = [ "skullking-venv-provision.service" ];
+    wantedBy = [ "multi-user.target" ];
+    environment = {
+      MONGODB_HOST = "127.0.0.1";
+      BROKER_REDIS_HOST = "127.0.0.1";
+    };
+    serviceConfig = {
+      WorkingDirectory = "/opt/skullking";
+      ExecStart = "/opt/skullking/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000";
+      Restart = "always"; RestartSec = 5;
+      User = "skullking";
+    };
+  };
+}
