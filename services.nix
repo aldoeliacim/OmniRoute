@@ -25,6 +25,10 @@
     enable = true;
     mediaLocation = "/cloud/immich";
     openFirewall = false;          # reached over tailscale0, a trusted iface
+    # Module defaults to [::1] (IPv6 loopback only). nginx's proxy_pass is
+    # IPv4 127.0.0.1 (inherited from the ported vhost) -> mismatch, silent
+    # 502. host="" listens on all interfaces, both families.
+    host = "";
   };
   # Immich transcodes video thumbnails; same Arc, same device groups.
   users.users.immich.extraGroups = [ "video" "render" ];
