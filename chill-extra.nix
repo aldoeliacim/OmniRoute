@@ -62,11 +62,17 @@ in
       SDL_AUDIODRIVER = "pipewire";
       SDL_JOYSTICK_DISABLE_UDEV = "1";
       # sdl2-compat is a SHIM: its libSDL2.so dlopen()s libSDL3.so at runtime,
-      # so SDL3 never shows up in ldd and isn't pulled into es-de's closure.
-      # Without it the process SIGABRTs ("Failed loading SDL3 library") AFTER
-      # cage has already modeset the display — reads like a display bug, isn't.
-      # MUST be the PINNED tree's SDL3 (3.2.10), not current nixpkgs (3.4.12):
-      # the pinned shim 2.32.52 was built against 3.2.10 and rejects 3.4.12.
+      # so SDL3 never lands in es-de's closure and it dies AFTER cage has
+      # modeset — reads like a display bug, isn't.
+      # Pair by tree: es-de is pinned, links the pinned shim 2.32.52, which
+      # wants the pinned SDL3 3.2.10. (Current nixpkgs' shim 2.32.70 refuses
+      # 3.2.10 outright — "SDL3 library is too old, need at least 3.2.12" —
+      # so the two trees must not be mixed.)
+      # With this pairing SDL3 loads cleanly and the remaining failure is the
+      # genuine upstream one: "Couldn't create SDL window. Invalid window".
+      # ponytail: that window bug is unfixed — es-de 3.2.0 on sdl2-compat
+      # under cage. Next lever is a newer ES-DE built from source, not nixpkgs
+      # (which dropped the package over freeimage CVEs).
       LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs-esde.sdl3 ];
     };
   };
