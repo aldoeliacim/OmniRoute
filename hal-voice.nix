@@ -58,6 +58,17 @@ in
           --index-url https://download.pytorch.org/whl/xpu \
           --extra-index-url https://pypi.org/simple \
           -r /etc/hal-voice/$tag-requirements.txt --quiet
+        # GPT-SoVITS' English G2P needs NLTK corpora at runtime; without them
+        # /tts 500s at the POS-tagger step. Seed once, here, so a venv rebuild
+        # can't silently reintroduce it.
+        if [ "$tag" = gsv ]; then
+          NLTK_DATA=/var/lib/hal-voice/nltk_data "$target/bin/python3" - <<'NLTK'
+import nltk
+for pkg in ("averaged_perceptron_tagger_eng", "averaged_perceptron_tagger",
+            "cmudict", "punkt", "punkt_tab"):
+    nltk.download(pkg, download_dir="/var/lib/hal-voice/nltk_data", quiet=True)
+NLTK
+        fi
         touch "$marker"
       done
     '';
@@ -88,12 +99,23 @@ in
   };
 
   systemd.services.gsv-arc = {
-    description = "GPT-SoVITS HAL English voice (warm) on Arc B580 XPU";
+    # NOTE: runs on CPU, not the Arc, despite the name. Measured 2026-08-24:
+    # oneDNN raises "could not create a primitive" for this model's ops on
+    # XPU even with the SDPA/FFT shims that fixed f5-arc. CPU synthesis is
+    # ~5.6s, and English is rare in the real TV log, so this is an acceptable
+    # ceiling. Device is set in GPT_SoVITS/configs/tts_infer.yaml (device: cpu;
+    # the xpu version is saved alongside as tts_infer.yaml.xpu-bak).
+    # ponytail: flip back to xpu and retest when Intel fixes oneDNN on Arc.
+    description = "GPT-SoVITS HAL English voice (warm) — CPU (see note)";
     after = [ "network.target" "hal-voice-venvs-provision.service" ];
     requires = [ "hal-voice-venvs-provision.service" ];
     wantedBy = [ "multi-user.target" ];
     environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.zlib pkgs.ffmpeg.lib ] + ":/opt/GPT-SoVITS/venv/lib";
     environment.NUMBA_CACHE_DIR = "/var/lib/hal-voice/numba-cache";
+    # English G2P needs NLTK corpora; without NLTK_DATA it looks in $HOME and
+    # 500s at the tagger step with "Resource averaged_perceptron_tagger_eng
+    # not found". Seeded by the provisioning service below.
+    environment.NLTK_DATA = "/var/lib/hal-voice/nltk_data";
     serviceConfig = {
       WorkingDirectory = "/opt/GPT-SoVITS";
       ExecStart = "/opt/GPT-SoVITS/venv/bin/python api_v2.py -a 0.0.0.0 -p 9880 -c GPT_SoVITS/configs/tts_infer.yaml";
