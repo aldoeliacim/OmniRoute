@@ -63,10 +63,11 @@ in
       SDL_JOYSTICK_DISABLE_UDEV = "1";
       # sdl2-compat is a SHIM: its libSDL2.so dlopen()s libSDL3.so at runtime,
       # so SDL3 never shows up in ldd and isn't pulled into es-de's closure.
-      # Without this the process SIGABRTs with "Failed loading SDL3 library."
-      # after cage has already modeset the display — which reads like a
-      # display bug but isn't.
-      LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.sdl3 ];
+      # Without it the process SIGABRTs ("Failed loading SDL3 library") AFTER
+      # cage has already modeset the display — reads like a display bug, isn't.
+      # MUST be the PINNED tree's SDL3 (3.2.10), not current nixpkgs (3.4.12):
+      # the pinned shim 2.32.52 was built against 3.2.10 and rejects 3.4.12.
+      LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs-esde.sdl3 ];
     };
   };
   systemd.services.retro-quit-watch = {
