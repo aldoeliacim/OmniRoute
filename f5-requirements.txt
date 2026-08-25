@@ -128,7 +128,7 @@ scikit_learn==1.9.0
 scipy==1.18.0
 semantic_version==2.10.0
 sentry_sdk==2.68.0
-setuptools==78.1.0
+setuptools==83.0.0
 shellingham==1.5.4
 six==1.17.0
 soundfile==0.14.0

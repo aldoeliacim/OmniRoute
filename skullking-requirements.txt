@@ -12,7 +12,7 @@ bandit==1.9.3
 basedpyright==1.38.1
 beartype==0.22.9
 bidict==0.23.1
-black==26.1.0
+black==26.3.1
 blinker==1.9.0
 boolean_py==5.0
 brotli==1.2.0
@@ -45,7 +45,7 @@ dotty_dict==1.3.1
 execnet==2.1.2
 executing==2.2.1
 Farama_Notifications==0.0.4
-fastapi==0.131.0
+fastapi==0.141.1
 filelock==3.24.3
 flask==3.1.3
 flask_cors==6.0.2
@@ -58,7 +58,7 @@ gevent==25.9.1
 geventhttpclient==2.3.8
 ghp_import==2.1.0
 gitdb==4.0.12
-gitpython==3.1.46
+gitpython==3.1.58
 graphql_core==3.2.7
 greenlet==3.3.2
 griffelib==2.0.0
@@ -74,7 +74,7 @@ httpx==0.28.1
 hypothesis==6.151.9
 hypothesis_graphql==0.12.0
 hypothesis_jsonschema==0.23.1
-idna==3.11
+idna==3.15
 importlib_resources==6.5.2
 import_linter==2.10
 inflect==7.5.0
@@ -99,7 +99,7 @@ license_expression==30.4.4
 linkify_it_py==2.0.3
 llvmlite==0.46.0
 locust==2.43.3
-lxml==6.0.2
+lxml==6.1.0
 mando==0.7.1
 markdown==3.10.2
 markdown_it_py==4.0.0
@@ -119,7 +119,7 @@ mkdocstrings_python==2.0.3
 more_itertools==10.8.0
 motor==3.7.1
 mpmath==1.3.0
-msgpack==1.1.2
+msgpack==1.2.1
 mutmut==3.5.0
 mypy==1.19.1
 mypy_extensions==1.1.0
@@ -149,8 +149,8 @@ pandas==3.0.1
 parso==0.8.6
 pathspec==1.0.4
 pexpect==4.9.0
-pillow==12.1.1
-pip==26.0.1
+pillow==12.3.0
+pip==26.1.2
 pip_api==0.0.34
 pip_audit==2.10.0
 pip_requirements_parser==32.0.1
@@ -164,13 +164,13 @@ pure_eval==0.2.3
 pydantic==2.12.5
 pydantic_core==2.41.5
 pydantic_settings==2.13.1
-pygments==2.19.2
+pygments==2.20.0
 pymdown_extensions==10.21
 pymongo==4.16.0
 pyparsing==3.3.2
 pyrate_limiter==3.9.0
 py_serializable==2.1.0
-pytest==9.0.2
+pytest==9.0.3
 pytest_cov==7.0.0
 pytest_deadfixtures==3.1.0
 pytest_randomly==4.0.1
@@ -193,7 +193,7 @@ radon==6.0.1
 redis==7.2.0
 referencing==0.37.0
 refurb==2.3.0
-requests==2.32.5
+requests==2.33.0
 requests_toolbelt==1.0.0
 requirements_parser==0.13.0
 rfc3339_validator==0.1.4
@@ -206,7 +206,7 @@ ruff==0.15.2
 sb3_contrib==2.7.1
 schemathesis==4.10.2
 setproctitle==1.3.7
-setuptools==82.0.0
+setuptools==83.0.0
 shellingham==1.5.4
 simple_websocket==1.1.0
 six==1.17.0
@@ -214,7 +214,7 @@ smmap==5.0.2
 sortedcontainers==2.4.0
 stable_baselines3==2.7.1
 stack_data==0.6.3
-starlette==0.52.1
+starlette==1.3.1
 starlette_testclient==0.4.1
 stevedore==5.7.0
 sympy==1.14.0
@@ -237,7 +237,7 @@ typing_inspection==0.4.2
 tzdata==2025.3
 uc_micro_py==1.0.3
 uri_template==1.3.0
-urllib3==2.6.3
+urllib3==2.7.0
 uvicorn==0.41.0
 uvloop==0.22.1
 vulture==2.14
