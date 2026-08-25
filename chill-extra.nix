@@ -2,9 +2,23 @@
 { config, pkgs, lib, nixpkgs-esde, ... }:
 let
   # es-de from the pinned pre-removal tree — its own deps, its own consent.
+  # (Current nixpkgs removed emulationstation-de outright over freeimage CVEs,
+  # so the pin is mandatory, not convenience.)
   pkgs-esde = import nixpkgs-esde {
     system = "x86_64-linux";
     config.allowInsecurePredicate = p: (p.pname or "") == "freeimage";
+  };
+
+  # ES-DE died with "Couldn't create SDL window. Invalid window" under cage,
+  # even though cage itself modesets HDMI-A-3 at 3840x2160@60 fine. Cause:
+  # nixpkgs' "SDL2" IS sdl2-compat (verified: SDL2.pname == "sdl2-compat"),
+  # a shim over SDL3 — there is no genuine SDL2 to fall back to. The pinned
+  # tree carries 2.32.52; current nixpkgs has 2.32.70, i.e. 18 patch releases
+  # of fixes in exactly the SDL2->SDL3 translation layer that was failing.
+  # Take es-de from the pin but its SDL from today's tree.
+  # ponytail: drop this override if es-de returns to nixpkgs proper.
+  es-de = pkgs-esde.emulationstation-de.override {
+    SDL2 = pkgs.SDL2;
   };
 in
 {
@@ -31,7 +45,7 @@ in
   services.pipewire = { enable = true; alsa.enable = true; pulse.enable = true; };
   users.users.aldo.extraGroups = [ "seat" "input" "video" "render" "audio" ];
   environment.systemPackages = with pkgs; [
-    cage pkgs-esde.emulationstation-de retroarch dolphin-emu pcsx2 grim
+    cage es-de retroarch dolphin-emu pcsx2 grim
   ];
   systemd.services.retro-station = {
     wantedBy = [ "multi-user.target" ];
