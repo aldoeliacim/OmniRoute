@@ -92,7 +92,7 @@ in
     after = [ "network.target" "hal-voice-venvs-provision.service" ];
     requires = [ "hal-voice-venvs-provision.service" ];
     wantedBy = [ "multi-user.target" ];
-    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.zlib ] + ":/opt/GPT-SoVITS/venv/lib";
+    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.zlib pkgs.ffmpeg.lib ] + ":/opt/GPT-SoVITS/venv/lib";
     environment.NUMBA_CACHE_DIR = "/var/lib/hal-voice/numba-cache";
     serviceConfig = {
       WorkingDirectory = "/opt/GPT-SoVITS";
