@@ -232,7 +232,17 @@
 
   networking.nftables.enable = true;
 
-  services.tailscale.enable = true;
+  services.tailscale = {
+    enable = true;
+    useRoutingFeatures = "both";
+    # The old `pve` node advertised the homelab LAN; that node was deleted on
+    # rebuild, so huitecoya registered fresh WITHOUT it and 192.168.1.0/24
+    # became unreachable over the tailnet (verified 2026-08-25: .1, .254 and
+    # the BMC at .9 all unreachable). Re-advertise so off-LAN access — and BMC
+    # access during an outage — works again. Routes still need approval:
+    #   headscale nodes approve-routes -i <id> -r 192.168.1.0/24
+    extraUpFlags = [ "--advertise-routes=192.168.1.0/24" ];
+  };
 
   networking.firewall = {
     enable = true;
