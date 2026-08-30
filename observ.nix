@@ -8,7 +8,7 @@
 # `node` job's two static targets (pve, dionysus at their old LAN IPs) are
 # replaced by scraping the host's own node_exporter (services.nix) at
 # localhost — everything being scraped now runs ON this box.
-{ ... }:
+_:
 {
   users.users.victoriametrics = { isSystemUser = true; group = "victoriametrics"; };
   users.groups.victoriametrics = {};

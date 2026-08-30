@@ -8,7 +8,7 @@
 # Native on one box they collide — and qbittorrent won, meaning the public
 # arena101.aldo.pw vhost was serving qBittorrent's WebUI to the internet until
 # this migration caught it. The matching vhost rewrite lives in ingress.nix.
-{ ... }:
+_:
 {
   users.users.arena101 = { isSystemUser = true; group = "arena101"; home = "/var/lib/arena101"; };
   users.groups.arena101 = {};

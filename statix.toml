@@ -1,0 +1,23 @@
+# statix configuration for the huitecoya NixOS config.
+#
+# W20 "Avoid repeated keys in attribute sets" is DISABLED deliberately.
+#
+# statix wants `services.radarr.enable` + `services.sonarr.enable` collapsed
+# into `services = { radarr.enable = ...; sonarr.enable = ...; }`. Both forms
+# evaluate identically, but the flat form is what every NixOS manual, wiki page
+# and module example uses — and, more practically, it is what makes the config
+# greppable:
+#
+#     grep -rn "services.radarr" /etc/nixos/*.nix
+#
+# That command is the documented way to find which module owns a service
+# (README §8). Collapsing the keys silently breaks it: the string
+# "services.radarr" would no longer appear anywhere in the repo. A lint that
+# makes a codebase harder to navigate is not worth obeying.
+#
+# The same applies to `systemd.services.a` / `systemd.services.b`, and to
+# `boot.*`, `networking.*`, `hardware.*` at the top level of configuration.nix.
+#
+# Re-enable this if the house style ever changes to nested blocks — but then
+# update README §8 in the same commit, because the two are coupled.
+disabled = ["repeated_keys"]
