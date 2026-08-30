@@ -27,7 +27,51 @@
       nixpkgs-esde,
       ...
     }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+    in
     {
+      # `nixos-rebuild` runs `nix flake check` implicitly, so these gate every
+      # rebuild - no CI, no git hook, nothing to remember or install. A check
+      # that only runs when someone thinks to run it is not a gate.
+      #
+      # Each is a derivation that builds iff the tool exits 0. Deliberately NOT
+      # combined into one script: a failure names the tool that failed.
+      checks.${system} = {
+        # Official RFC 166 formatter. --check exits non-zero on drift.
+        format = pkgs.runCommand "check-nixfmt" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
+          # cd first, then let the SHELL expand the glob. Writing
+          # `nixfmt --check ${./.}/*.nix` passes the asterisk through as a
+          # literal path (Nix interpolates, the shell never globs), so nixfmt
+          # checks nothing and exits 0 - the check passes for ANY input.
+          cd ${./.}
+          nixfmt --check *.nix
+          touch $out
+        '';
+
+        # Anti-patterns. statix.toml disables repeated_keys on purpose - see
+        # the reasoning in that file before re-enabling it.
+        statix = pkgs.runCommand "check-statix" { nativeBuildInputs = [ pkgs.statix ]; } ''
+          # cd into the tree, do NOT pass it as an argument: statix finds
+          # statix.toml by walking up from CWD, not from the target path, so
+          # `statix check ${./.}` silently ignores the config and fires rules
+          # we disabled on purpose.
+          cd ${./.}
+          statix check
+          touch $out
+        '';
+
+        # Unused bindings. --fail turns findings into a non-zero exit.
+        deadnix = pkgs.runCommand "check-deadnix" { nativeBuildInputs = [ pkgs.deadnix ]; } ''
+          deadnix --fail ${./.}
+          touch $out
+        '';
+      };
+
+      # `nix fmt` formats the whole repo with the official formatter.
+      formatter.${system} = pkgs.nixfmt;
+
       nixosConfigurations.huitecoya = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         specialArgs = { inherit nixpkgs-esde; };

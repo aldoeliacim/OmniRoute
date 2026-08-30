@@ -227,13 +227,59 @@ sudo nix-collect-garbage -d          # nix-gc.timer already does this
 sudo nix flake update /etc/nixos && sudo nixos-rebuild switch --flake /etc/nixos#huitecoya
 ```
 
+### Seeing what a rebuild will actually change
+
+`nixos-rebuild` tells you it succeeded, not *what moved*. `nvd` diffs two
+system generations by package version — this is how you find out an update
+bumped openssl or dropped a service, **before** you commit to it:
+
+```bash
+# build the new system WITHOUT activating it, then diff against what's running
+sudo nixos-rebuild build --flake /etc/nixos#huitecoya
+nix run nixpkgs#nvd -- diff /run/current-system ./result
+
+# or compare the last two generations after the fact
+nix run nixpkgs#nvd -- diff /nix/var/nix/profiles/system-{52,53}-link
+```
+
+`nixos-rebuild build` is the safe verb: it produces `./result` and changes
+nothing live. Diff it, then `switch` only if the diff looks sane.
+
+### Checking for known vulnerabilities
+
+```bash
+sudo nix run nixpkgs#vulnix -- /run/current-system     # runtime closure only
+sudo nix run nixpkgs#vulnix -- --system                # incl. build-time deps
+```
+
+⚠️ **Read the output sceptically.** vulnix matches package *name + version*
+against the NVD feed; it cannot see that nixpkgs backported a fix, so it
+over-reports. A CVSS 9.8 line is a prompt to check whether that package is
+genuinely in the runtime closure (`nix why-depends /run/current-system <drv>`),
+not a confirmed exposure. Treat the number as a to-triage list.
+
 ### Linting
 
 ```bash
-nix run nixpkgs#statix -- check .   # anti-patterns  (currently: 0)
-nix run nixpkgs#deadnix -- .        # unused bindings (currently: 0)
-nix run nixpkgs#deadnix -- --edit . # auto-remove unused args
+nix flake check                     # runs ALL THREE checks below
+nix fmt                             # format the repo with nixfmt
+
+nix run nixpkgs#nixfmt -- --check *.nix  # formatting  (currently: clean)
+nix run nixpkgs#statix -- check .        # anti-patterns  (currently: 0)
+nix run nixpkgs#deadnix -- .             # unused bindings (currently: 0)
+nix run nixpkgs#deadnix -- --edit .      # auto-remove unused args
 ```
+
+**These are enforced, not optional.** `flake.nix` declares `checks.x86_64-linux`
+for nixfmt, statix and deadnix, and `nixos-rebuild` runs `nix flake check`
+implicitly — so a rebuild fails if the config is unformatted or has dead code.
+No CI, no git hooks, nothing to install or remember. Each check is its own
+derivation so a failure names the tool that failed.
+
+> Gotcha found while building this: `statix check ${./.}` **silently ignores
+> `statix.toml`**. statix looks for its config by walking up from the *current
+> directory*, not from the path you hand it, so the check must `cd` into the
+> tree first. It passed for the wrong reason until that was fixed.
 
 **`statix.toml` disables one rule on purpose.** `repeated_keys` wants
 `services.radarr.*` + `services.sonarr.*` collapsed into a nested
