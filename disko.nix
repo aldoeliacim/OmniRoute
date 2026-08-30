@@ -24,7 +24,10 @@
             };
             zfs = {
               size = "100%";
-              content = { type = "zfs"; pool = "rpool"; };
+              content = {
+                type = "zfs";
+                pool = "rpool";
+              };
             };
           };
         };
@@ -51,7 +54,10 @@
             };
             zfs = {
               size = "100%";
-              content = { type = "zfs"; pool = "rpool"; };
+              content = {
+                type = "zfs";
+                pool = "rpool";
+              };
             };
           };
         };
@@ -62,8 +68,8 @@
       type = "zpool";
       mode = "mirror";
       options = {
-        ashift = "12";       # 4K — both halves reformatted to lbaf=1
-        autotrim = "on";     # NVMe
+        ashift = "12"; # 4K — both halves reformatted to lbaf=1
+        autotrim = "on"; # NVMe
       };
       rootFsOptions = {
         compression = "zstd";

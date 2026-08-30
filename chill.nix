@@ -50,14 +50,25 @@
   # Media group: every service that reads/writes /chill needs group access
   # exactly like the container's shared-gid arrangement.
   users.groups.chill.members = [
-    "jellyfin" "radarr" "sonarr" "bazarr" "qbittorrent" "aldo"
+    "jellyfin"
+    "radarr"
+    "sonarr"
+    "bazarr"
+    "qbittorrent"
+    "aldo"
   ];
 
   # GPU transcode: native = just the device, no passthrough. Jellyfin's
   # systemd unit gets render access via the module's SupplementaryGroups.
   hardware.graphics = {
     enable = true;
-    extraPackages = with pkgs; [ intel-media-driver vpl-gpu-rt ];
+    extraPackages = with pkgs; [
+      intel-media-driver
+      vpl-gpu-rt
+    ];
   };
-  users.users.jellyfin.extraGroups = [ "video" "render" ];
+  users.users.jellyfin.extraGroups = [
+    "video"
+    "render"
+  ];
 }

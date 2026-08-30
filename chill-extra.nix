@@ -1,5 +1,10 @@
 # jfa-go + retro-station + voice stack. All from CT102, payloads in /opt.
-{ pkgs, lib, nixpkgs-esde, ... }:
+{
+  pkgs,
+  lib,
+  nixpkgs-esde,
+  ...
+}:
 let
   # es-de from the pinned pre-removal tree — its own deps, its own consent.
   # (Current nixpkgs removed emulationstation-de outright over freeimage CVEs,
@@ -22,11 +27,18 @@ in
 {
   # ── jfa-go: Arch binary under nix-ld (runs, verified). ──────────────────
   # ponytail: foreign binary; package with buildGoModule when it breaks.
-  users.users.jfa-go = { isSystemUser = true; group = "jfa-go"; home = "/var/lib/jfa-go"; };
-  users.groups.jfa-go = {};
+  users.users.jfa-go = {
+    isSystemUser = true;
+    group = "jfa-go";
+    home = "/var/lib/jfa-go";
+  };
+  users.groups.jfa-go = { };
   systemd.services.jfa-go = {
     wantedBy = [ "multi-user.target" ];
-    after = [ "network.target" "jellyfin.service" ];
+    after = [
+      "network.target"
+      "jellyfin.service"
+    ];
     serviceConfig = {
       User = "jfa-go";
       WorkingDirectory = "/var/lib/jfa-go";
@@ -40,10 +52,25 @@ in
   # Keep SDL_JOYSTICK_DISABLE_UDEV=1 anyway (proven stable) until pad
   # hotplug is re-verified natively; then drop it.
   services.seatd.enable = true;
-  services.pipewire = { enable = true; alsa.enable = true; pulse.enable = true; };
-  users.users.aldo.extraGroups = [ "seat" "input" "video" "render" "audio" ];
+  services.pipewire = {
+    enable = true;
+    alsa.enable = true;
+    pulse.enable = true;
+  };
+  users.users.aldo.extraGroups = [
+    "seat"
+    "input"
+    "video"
+    "render"
+    "audio"
+  ];
   environment.systemPackages = with pkgs; [
-    cage es-de retroarch dolphin-emu pcsx2 grim
+    cage
+    es-de
+    retroarch
+    dolphin-emu
+    pcsx2
+    grim
   ];
   systemd.services.retro-station = {
     wantedBy = [ "multi-user.target" ];

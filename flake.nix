@@ -20,29 +20,36 @@
     # free and debug for real.
   };
 
-  outputs = { nixpkgs, disko, nixpkgs-esde, ... }: {
-    nixosConfigurations.huitecoya = nixpkgs.lib.nixosSystem {
-      system = "x86_64-linux";
-      specialArgs = { inherit nixpkgs-esde; };
-      modules = [
-        disko.nixosModules.disko
-        ./disko.nix
-        ./configuration.nix
-        ./chill.nix
-        ./chill-custom.nix
-        ./chill-extra.nix
-        ./ingress.nix
-            ./observ.nix
-            ./hal-compute.nix
-            ./hal-voice.nix
-            ./skullking.nix
-            ./chill-stats.nix
-            ./quetzalogic-backend.nix
-            ./arena101.nix
-            ./host-services.nix
-        ./gpu-watchdog.nix
-        ./services.nix
-      ];
+  outputs =
+    {
+      nixpkgs,
+      disko,
+      nixpkgs-esde,
+      ...
+    }:
+    {
+      nixosConfigurations.huitecoya = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        specialArgs = { inherit nixpkgs-esde; };
+        modules = [
+          disko.nixosModules.disko
+          ./disko.nix
+          ./configuration.nix
+          ./chill.nix
+          ./chill-custom.nix
+          ./chill-extra.nix
+          ./ingress.nix
+          ./observ.nix
+          ./hal-compute.nix
+          ./hal-voice.nix
+          ./skullking.nix
+          ./chill-stats.nix
+          ./quetzalogic-backend.nix
+          ./arena101.nix
+          ./host-services.nix
+          ./gpu-watchdog.nix
+          ./services.nix
+        ];
+      };
     };
-  };
 }

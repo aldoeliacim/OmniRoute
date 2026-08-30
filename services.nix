@@ -24,14 +24,17 @@
   services.immich = {
     enable = true;
     mediaLocation = "/cloud/immich";
-    openFirewall = false;          # reached over tailscale0, a trusted iface
+    openFirewall = false; # reached over tailscale0, a trusted iface
     # Module defaults to [::1] (IPv6 loopback only). nginx's proxy_pass is
     # IPv4 127.0.0.1 (inherited from the ported vhost) -> mismatch, silent
     # 502. host="" listens on all interfaces, both families.
     host = "";
   };
   # Immich transcodes video thumbnails; same Arc, same device groups.
-  users.users.immich.extraGroups = [ "video" "render" ];
+  users.users.immich.extraGroups = [
+    "video"
+    "render"
+  ];
 
   # ── host-level observability ──────────────────────────────────────────────
   # NOT a replacement for CT103: that box runs VictoriaMetrics + VictoriaLogs,
@@ -39,9 +42,12 @@
   # only the node exporter so huitecoya itself is scrapeable by it.
   services.prometheus.exporters.node = {
     enable = true;
-    enabledCollectors = [ "systemd" "zfs" ];
+    enabledCollectors = [
+      "systemd"
+      "zfs"
+    ];
     port = 9100;
-    listenAddress = "0.0.0.0";     # CT103's vmagent scrapes this
+    listenAddress = "0.0.0.0"; # CT103's vmagent scrapes this
   };
 
   # ── cross-compilation on the host ─────────────────────────────────────────
@@ -64,37 +70,53 @@
     # Origins is checked on the login WebSocket, not the page load — a missing
     # origin means the page renders and login silently fails. List every way
     # this box is actually reached: tailnet IP, LAN IP, name, localhost.
-    settings.WebService.Origins = lib.mkForce
-      "https://100.64.0.9:9091 https://192.168.1.1:9091 https://huitecoya:9091 https://localhost:9091";
+    settings.WebService.Origins = lib.mkForce "https://100.64.0.9:9091 https://192.168.1.1:9091 https://huitecoya:9091 https://localhost:9091";
   };
 
   # ── incus ─────────────────────────────────────────────────────────────────
   virtualisation.incus = {
     enable = true;
-    package = pkgs.incus;          # 7.3.0 (stable, not LTS) — native-context GPU
-    ui.enable = true;              # incus-ui-canonical
+    package = pkgs.incus; # 7.3.0 (stable, not LTS) — native-context GPU
+    ui.enable = true; # incus-ui-canonical
 
     preseed = {
-      storage_pools = [{
-        name = "default";
-        driver = "zfs";
-        # rpool/incus, created by disko with mountpoint=none. NEVER a pool root
-        # and never chill/cloud/scratch: upstream states Incus deletes datasets
-        # it believes it owns.
-        config.source = "rpool/incus";
-      }];
-      networks = [{
-        name = "incusbr0";
-        type = "bridge";
-        config = { "ipv4.address" = "10.10.10.1/24"; "ipv4.nat" = "true"; };
-      }];
-      profiles = [{
-        name = "default";
-        devices = {
-          eth0 = { name = "eth0"; network = "incusbr0"; type = "nic"; };
-          root = { path = "/"; pool = "default"; type = "disk"; };
-        };
-      }];
+      storage_pools = [
+        {
+          name = "default";
+          driver = "zfs";
+          # rpool/incus, created by disko with mountpoint=none. NEVER a pool root
+          # and never chill/cloud/scratch: upstream states Incus deletes datasets
+          # it believes it owns.
+          config.source = "rpool/incus";
+        }
+      ];
+      networks = [
+        {
+          name = "incusbr0";
+          type = "bridge";
+          config = {
+            "ipv4.address" = "10.10.10.1/24";
+            "ipv4.nat" = "true";
+          };
+        }
+      ];
+      profiles = [
+        {
+          name = "default";
+          devices = {
+            eth0 = {
+              name = "eth0";
+              network = "incusbr0";
+              type = "nic";
+            };
+            root = {
+              path = "/";
+              pool = "default";
+              type = "disk";
+            };
+          };
+        }
+      ];
     };
   };
 

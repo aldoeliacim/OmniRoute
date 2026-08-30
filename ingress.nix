@@ -31,13 +31,16 @@
     enable = true;
     recommendedProxySettings = true;
     recommendedTlsSettings = true;
-    clientMaxBodySize = "20g";      # chill-studio uploads
+    clientMaxBodySize = "20g"; # chill-studio uploads
     appendHttpConfig = ''
       include /etc/nginx-migrated/conf.d/*.conf;
       include /etc/nginx-migrated/sites-enabled/*;
     '';
   };
-  networking.firewall.allowedTCPPorts = [ 80 443 ];
+  networking.firewall.allowedTCPPorts = [
+    80
+    443
+  ];
 
   # Activation: place migrated vhosts where nginx includes them, with old
   # guest addresses rewritten to their new local homes. The old sites-enabled

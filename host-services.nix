@@ -24,7 +24,7 @@
     zone = "chill.watch";
     domains = [ "chill.watch" ];
     username = "token";
-    passwordFile = "/etc/ddclient-token";   # seeded from the old host, not in git
+    passwordFile = "/etc/ddclient-token"; # seeded from the old host, not in git
     use = "web, web=checkip.amazonaws.com/";
     interval = "5min";
   };
@@ -60,7 +60,7 @@
     group = "chill";
     description = "Samba access to /chill";
   };
-  users.groups.chill = {};
+  users.groups.chill = { };
 
   # ── disk health ───────────────────────────────────────────────────────────
   # 7 disks across 4 pools, one already-retired drive this year. Mails root,
@@ -87,7 +87,7 @@
       # relayHost/relayPort were removed in this nixpkgs; the replacement is
       # settings.main.relayhost, which takes a list of host:port entries.
       relayhost = [ "[smtp.email.mx-queretaro-1.oci.oraclecloud.com]:587" ];
-      inet_interfaces = "loopback-only";   # tightened: old host had "all"
+      inet_interfaces = "loopback-only"; # tightened: old host had "all"
       smtp_sasl_auth_enable = "yes";
       smtp_sasl_password_maps = "hash:/var/lib/postfix-secrets/sasl_passwd";
       smtp_sasl_security_options = "noanonymous";
@@ -118,7 +118,11 @@
   services.fail2ban = {
     enable = true;
     maxretry = 5;
-    ignoreIP = [ "192.168.1.0/24" "100.64.0.0/10" "127.0.0.1/8" ];
+    ignoreIP = [
+      "192.168.1.0/24"
+      "100.64.0.0/10"
+      "127.0.0.1/8"
+    ];
   };
 
   # ── sensors ───────────────────────────────────────────────────────────────

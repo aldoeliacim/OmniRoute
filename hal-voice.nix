@@ -17,8 +17,12 @@ let
   py = pkgs.python312;
 in
 {
-  users.users.hal-voice = { isSystemUser = true; group = "hal-voice"; home = "/var/lib/hal-voice"; };
-  users.groups.hal-voice = {};
+  users.users.hal-voice = {
+    isSystemUser = true;
+    group = "hal-voice";
+    home = "/var/lib/hal-voice";
+  };
+  users.groups.hal-voice = { };
   systemd.tmpfiles.rules = [
     "d /var/lib/hal-voice 0750 hal-voice hal-voice -"
     "d /var/lib/hal-voice/numba-cache 0750 hal-voice hal-voice -"
@@ -32,45 +36,57 @@ in
   systemd.services.hal-voice-venvs-provision = {
     description = "Provision f5-arc/gsv-arc python venvs (one-time, idempotent)";
     wantedBy = [ "multi-user.target" ];
-    before = [ "f5-arc.service" "gsv-arc.service" ];
-    serviceConfig = { Type = "oneshot"; RemainAfterExit = true; User = "root"; };
-    path = [ py pkgs.gcc pkgs.gnumake pkgs.pkg-config ];
+    before = [
+      "f5-arc.service"
+      "gsv-arc.service"
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      User = "root";
+    };
+    path = [
+      py
+      pkgs.gcc
+      pkgs.gnumake
+      pkgs.pkg-config
+    ];
     # libstdc++.so.6 for C-extension builds (pyopenjtalk etc.) that spawn
     # subprocesses expecting a normal FHS runtime linker path.
     environment.LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
     script = ''
-      set -eu
-      for name in f5:hal-tts gsv:GPT-SoVITS; do
-        tag=''${name%%:*}; dir=''${name##*:}
-        target=/opt/$dir/venv
-        marker=$target/.nix-provisioned
-        if [ -f "$marker" ]; then continue; fi
-        echo "provisioning $tag venv at $target"
-        rm -rf "$target"  # wipe any partial venv from a prior failed attempt
-        ${py}/bin/python3 -m venv "$target"
-        "$target/bin/pip" install --upgrade pip --quiet
-        # numpy has no wheel on the pytorch xpu index and pip's resolver can
-        # pick the sdist there instead of PyPI's real wheel (NixOS has no
-        # C toolchain by default -> sdist build fails). Install it FIRST
-        # from plain PyPI so the xpu-index pass never touches it.
-        "$target/bin/pip" install "$(grep '^numpy==' /etc/hal-voice/$tag-requirements.txt)" --quiet
-        "$target/bin/pip" install \
-          --index-url https://download.pytorch.org/whl/xpu \
-          --extra-index-url https://pypi.org/simple \
-          -r /etc/hal-voice/$tag-requirements.txt --quiet
-        # GPT-SoVITS' English G2P needs NLTK corpora at runtime; without them
-        # /tts 500s at the POS-tagger step. Seed once, here, so a venv rebuild
-        # can't silently reintroduce it.
-        if [ "$tag" = gsv ]; then
-          NLTK_DATA=/var/lib/hal-voice/nltk_data "$target/bin/python3" - <<'NLTK'
-import nltk
-for pkg in ("averaged_perceptron_tagger_eng", "averaged_perceptron_tagger",
-            "cmudict", "punkt", "punkt_tab"):
-    nltk.download(pkg, download_dir="/var/lib/hal-voice/nltk_data", quiet=True)
-NLTK
-        fi
-        touch "$marker"
-      done
+            set -eu
+            for name in f5:hal-tts gsv:GPT-SoVITS; do
+              tag=''${name%%:*}; dir=''${name##*:}
+              target=/opt/$dir/venv
+              marker=$target/.nix-provisioned
+              if [ -f "$marker" ]; then continue; fi
+              echo "provisioning $tag venv at $target"
+              rm -rf "$target"  # wipe any partial venv from a prior failed attempt
+              ${py}/bin/python3 -m venv "$target"
+              "$target/bin/pip" install --upgrade pip --quiet
+              # numpy has no wheel on the pytorch xpu index and pip's resolver can
+              # pick the sdist there instead of PyPI's real wheel (NixOS has no
+              # C toolchain by default -> sdist build fails). Install it FIRST
+              # from plain PyPI so the xpu-index pass never touches it.
+              "$target/bin/pip" install "$(grep '^numpy==' /etc/hal-voice/$tag-requirements.txt)" --quiet
+              "$target/bin/pip" install \
+                --index-url https://download.pytorch.org/whl/xpu \
+                --extra-index-url https://pypi.org/simple \
+                -r /etc/hal-voice/$tag-requirements.txt --quiet
+              # GPT-SoVITS' English G2P needs NLTK corpora at runtime; without them
+              # /tts 500s at the POS-tagger step. Seed once, here, so a venv rebuild
+              # can't silently reintroduce it.
+              if [ "$tag" = gsv ]; then
+                NLTK_DATA=/var/lib/hal-voice/nltk_data "$target/bin/python3" - <<'NLTK'
+      import nltk
+      for pkg in ("averaged_perceptron_tagger_eng", "averaged_perceptron_tagger",
+                  "cmudict", "punkt", "punkt_tab"):
+          nltk.download(pkg, download_dir="/var/lib/hal-voice/nltk_data", quiet=True)
+      NLTK
+              fi
+              touch "$marker"
+            done
     '';
   };
 
@@ -79,22 +95,36 @@ NLTK
 
   systemd.services.f5-arc = {
     description = "F5-Spanish HAL voice (warm) on Arc B580 XPU";
-    after = [ "network.target" "hal-voice-venvs-provision.service" ];
+    after = [
+      "network.target"
+      "hal-voice-venvs-provision.service"
+    ];
     requires = [ "hal-voice-venvs-provision.service" ];
     wantedBy = [ "multi-user.target" ];
     # torch's XPU wheel bundles its OWN SYCL/level-zero runtime inside the
     # venv (lib/libsycl.so.9 etc.) — raw ExecStart bypasses venv activation,
     # so that path is never on the loader search path without this.
-    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.zlib pkgs.ffmpeg.lib ] + ":/opt/hal-tts/venv/lib";
+    environment.LD_LIBRARY_PATH =
+      "/run/opengl-driver/lib:"
+      + lib.makeLibraryPath [
+        pkgs.stdenv.cc.cc.lib
+        pkgs.zlib
+        pkgs.ffmpeg.lib
+      ]
+      + ":/opt/hal-tts/venv/lib";
     environment.NUMBA_CACHE_DIR = "/var/lib/hal-voice/numba-cache";
-    path = [ pkgs.ffmpeg ];  # pydub shells out to it for audio decode/encode
+    path = [ pkgs.ffmpeg ]; # pydub shells out to it for audio decode/encode
     serviceConfig = {
       WorkingDirectory = "/opt/hal-tts";
       ExecStart = "/opt/hal-tts/venv/bin/python /opt/hal-tts/f5_service.py";
-      Restart = "always"; RestartSec = 10;
-      TimeoutStartSec = 300;  # model load ~60s, same as the old unit
+      Restart = "always";
+      RestartSec = 10;
+      TimeoutStartSec = 300; # model load ~60s, same as the old unit
       User = "hal-voice";
-      SupplementaryGroups = [ "video" "render" ];  # Arc GPU access
+      SupplementaryGroups = [
+        "video"
+        "render"
+      ]; # Arc GPU access
     };
   };
 
@@ -107,10 +137,20 @@ NLTK
     # the xpu version is saved alongside as tts_infer.yaml.xpu-bak).
     # ponytail: flip back to xpu and retest when Intel fixes oneDNN on Arc.
     description = "GPT-SoVITS HAL English voice (warm) — CPU (see note)";
-    after = [ "network.target" "hal-voice-venvs-provision.service" ];
+    after = [
+      "network.target"
+      "hal-voice-venvs-provision.service"
+    ];
     requires = [ "hal-voice-venvs-provision.service" ];
     wantedBy = [ "multi-user.target" ];
-    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib:" + lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.zlib pkgs.ffmpeg.lib ] + ":/opt/GPT-SoVITS/venv/lib";
+    environment.LD_LIBRARY_PATH =
+      "/run/opengl-driver/lib:"
+      + lib.makeLibraryPath [
+        pkgs.stdenv.cc.cc.lib
+        pkgs.zlib
+        pkgs.ffmpeg.lib
+      ]
+      + ":/opt/GPT-SoVITS/venv/lib";
     environment.NUMBA_CACHE_DIR = "/var/lib/hal-voice/numba-cache";
     # English G2P needs NLTK corpora; without NLTK_DATA it looks in $HOME and
     # 500s at the tagger step with "Resource averaged_perceptron_tagger_eng
@@ -119,10 +159,14 @@ NLTK
     serviceConfig = {
       WorkingDirectory = "/opt/GPT-SoVITS";
       ExecStart = "/opt/GPT-SoVITS/venv/bin/python api_v2.py -a 0.0.0.0 -p 9880 -c GPT_SoVITS/configs/tts_infer.yaml";
-      Restart = "always"; RestartSec = 10;
+      Restart = "always";
+      RestartSec = 10;
       TimeoutStartSec = 300;
       User = "hal-voice";
-      SupplementaryGroups = [ "video" "render" ];
+      SupplementaryGroups = [
+        "video"
+        "render"
+      ];
     };
   };
 }

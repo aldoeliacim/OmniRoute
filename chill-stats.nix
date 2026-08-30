@@ -6,7 +6,10 @@
 
   systemd.services.chill-stats = {
     description = "Chill Stats API — Jellyfin dashboard proxy";
-    after = [ "network.target" "jellyfin.service" ];
+    after = [
+      "network.target"
+      "jellyfin.service"
+    ];
     wants = [ "jellyfin.service" ];
     wantedBy = [ "multi-user.target" ];
     environment = {
@@ -17,7 +20,8 @@
     serviceConfig = {
       EnvironmentFile = "/etc/chill-stats.env";
       ExecStart = "${pkgs.nodejs}/bin/node /opt/hal/chill-stats/api.js";
-      Restart = "always"; RestartSec = 5;
+      Restart = "always";
+      RestartSec = 5;
       DynamicUser = true;
     };
   };

@@ -10,8 +10,12 @@ let
   py = pkgs.python313;
 in
 {
-  users.users.skullking = { isSystemUser = true; group = "skullking"; home = "/var/lib/skullking"; };
-  users.groups.skullking = {};
+  users.users.skullking = {
+    isSystemUser = true;
+    group = "skullking";
+    home = "/var/lib/skullking";
+  };
+  users.groups.skullking = { };
   systemd.tmpfiles.rules = [
     "d /var/lib/skullking 0750 skullking skullking -"
   ];
@@ -31,8 +35,17 @@ in
     description = "Provision skullking python venv (one-time, idempotent)";
     wantedBy = [ "multi-user.target" ];
     before = [ "skullking.service" ];
-    serviceConfig = { Type = "oneshot"; RemainAfterExit = true; User = "skullking"; };
-    path = [ py pkgs.gcc pkgs.gnumake pkgs.pkg-config ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      User = "skullking";
+    };
+    path = [
+      py
+      pkgs.gcc
+      pkgs.gnumake
+      pkgs.pkg-config
+    ];
     script = ''
       set -eu
       # pyproject.toml's [tool.hatch.version] derives version from git tags
@@ -65,8 +78,16 @@ in
 
   systemd.services.skullking = {
     description = "Skull King Backend";
-    after = [ "network.target" "mongodb.service" "redis-skullking.service" "skullking-venv-provision.service" ];
-    wants = [ "mongodb.service" "redis-skullking.service" ];
+    after = [
+      "network.target"
+      "mongodb.service"
+      "redis-skullking.service"
+      "skullking-venv-provision.service"
+    ];
+    wants = [
+      "mongodb.service"
+      "redis-skullking.service"
+    ];
     requires = [ "skullking-venv-provision.service" ];
     wantedBy = [ "multi-user.target" ];
     environment = {
@@ -76,7 +97,8 @@ in
     serviceConfig = {
       WorkingDirectory = "/opt/skullking";
       ExecStart = "/opt/skullking/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000";
-      Restart = "always"; RestartSec = 5;
+      Restart = "always";
+      RestartSec = 5;
       User = "skullking";
     };
   };

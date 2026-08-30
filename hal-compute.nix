@@ -19,8 +19,14 @@
   systemd.services.hal-tv = {
     description = "HAL TV brain — assistant-button endpoint for the living-room BRAVIA";
     wantedBy = [ "multi-user.target" ];
-    after = [ "network-online.target" "whisper-tv.service" ];
-    wants = [ "network-online.target" "whisper-tv.service" ];
+    after = [
+      "network-online.target"
+      "whisper-tv.service"
+    ];
+    wants = [
+      "network-online.target"
+      "whisper-tv.service"
+    ];
     environment.HAL_TV_WHISPER = "http://127.0.0.1:8082/inference";
     # HERMES_HOST default is the alias aldo@quetzalogic: root cannot resolve it
     # (no ~/.ssh/config for root) AND the gateway user is hal, not aldo -- a
@@ -33,9 +39,15 @@
     environment.HAL_TV_TTS_EN = "http://127.0.0.1:9880/tts";
     serviceConfig = {
       ExecStart = "${pkgs.python3}/bin/python3 /opt/hal_tv_brain.py";
-      Restart = "always"; RestartSec = 5;
+      Restart = "always";
+      RestartSec = 5;
     };
-    path = [ pkgs.ffmpeg pkgs.curl pkgs.openssh pkgs.bash ];  # brain.py shells out: curl->whisper/agent, ssh->gateway/TTS, ffmpeg->audio, bash
+    path = [
+      pkgs.ffmpeg
+      pkgs.curl
+      pkgs.openssh
+      pkgs.bash
+    ]; # brain.py shells out: curl->whisper/agent, ssh->gateway/TTS, ffmpeg->audio, bash
   };
 
   systemd.services.whisper-tv = {
@@ -45,7 +57,9 @@
     wants = [ "network-online.target" ];
     serviceConfig = {
       ExecStart = "${pkgs.whisper-cpp}/bin/whisper-server --model /opt/whisper-tv/models/ggml-small.bin --host 127.0.0.1 --port 8082 --threads 32 --beam-size 1 --best-of 1 --convert --no-timestamps";
-      Restart = "always"; RestartSec = 5; Nice = 5;
+      Restart = "always";
+      RestartSec = 5;
+      Nice = 5;
     };
   };
 
@@ -55,13 +69,17 @@
   systemd.services.firecrawl-compose = {
     description = "Firecrawl stack via docker compose";
     wantedBy = [ "multi-user.target" ];
-    after = [ "docker.service" "network-online.target" ];
+    after = [
+      "docker.service"
+      "network-online.target"
+    ];
     requires = [ "docker.service" ];
     serviceConfig = {
       WorkingDirectory = "/opt/firecrawl";
       ExecStart = "${pkgs.docker}/bin/docker compose up";
       ExecStop = "${pkgs.docker}/bin/docker compose down";
-      Restart = "on-failure"; RestartSec = 10;
+      Restart = "on-failure";
+      RestartSec = 10;
     };
   };
 }

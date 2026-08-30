@@ -6,7 +6,14 @@
 let
   # Deps from /opt/Chill/pyproject.toml (read, not guessed): flask, requests,
   # stripe, gunicorn.
-  chillPython = pkgs.python3.withPackages (ps: with ps; [ gunicorn flask requests stripe ]);
+  chillPython = pkgs.python3.withPackages (
+    ps: with ps; [
+      gunicorn
+      flask
+      requests
+      stripe
+    ]
+  );
 in
 {
   # nix-ld: the chill-portal/studio Go binaries are DYNAMIC (link libc via
@@ -71,7 +78,10 @@ in
   # ── seerr-webhook: node relay ───────────────────────────────────────────
   systemd.services.seerr-webhook = {
     wantedBy = [ "multi-user.target" ];
-    after = [ "network.target" "seerr.service" ];
+    after = [
+      "network.target"
+      "seerr.service"
+    ];
     serviceConfig = {
       WorkingDirectory = "/opt/hal/seerr-webhook";
       ExecStart = "${pkgs.nodejs}/bin/node /opt/hal/seerr-webhook/webhook.js";
@@ -88,6 +98,11 @@ in
       ExecStart = "/opt/hal-kevin-monitor/monitor.sh";
       Restart = "on-failure";
     };
-    path = [ pkgs.bash pkgs.curl pkgs.jq pkgs.inotify-tools ];
+    path = [
+      pkgs.bash
+      pkgs.curl
+      pkgs.jq
+      pkgs.inotify-tools
+    ];
   };
 }

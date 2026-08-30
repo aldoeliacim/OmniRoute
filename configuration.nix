@@ -52,7 +52,11 @@
 
   # The three data pools. Exported cleanly before the board swap, so no -f and
   # no hostid complaints on import.
-  boot.zfs.extraPools = [ "chill" "cloud" "scratch" ];
+  boot.zfs.extraPools = [
+    "chill"
+    "cloud"
+    "scratch"
+  ];
 
   boot.kernelParams = [
     # DMA passthrough for host devices; VFIO devices still get translation.
@@ -81,7 +85,10 @@
 
   # ── nix ───────────────────────────────────────────────────────────────────
   nix.settings = {
-    experimental-features = [ "nix-command" "flakes" ];
+    experimental-features = [
+      "nix-command"
+      "flakes"
+    ];
     auto-optimise-store = true;
     max-jobs = "auto";
   };
@@ -106,7 +113,10 @@
   };
   systemd.timers.sync-esp = {
     wantedBy = [ "timers.target" ];
-    timerConfig = { OnCalendar = "daily"; Persistent = true; };
+    timerConfig = {
+      OnCalendar = "daily";
+      Persistent = true;
+    };
   };
 
   # ── scrubs ────────────────────────────────────────────────────────────────
@@ -117,11 +127,20 @@
   services.zfs.autoScrub = {
     enable = true;
     interval = "monthly";
-    pools = [ "rpool" "chill" "cloud" "scratch" ];
+    pools = [
+      "rpool"
+      "chill"
+      "cloud"
+      "scratch"
+    ];
   };
   services.zfs.autoSnapshot = {
     enable = true;
-    frequent = 4; hourly = 24; daily = 7; weekly = 4; monthly = 3;
+    frequent = 4;
+    hourly = 24;
+    daily = 7;
+    weekly = 4;
+    monthly = 3;
   };
 
   # ── hardware ──────────────────────────────────────────────────────────────
@@ -134,22 +153,22 @@
     enable = true;
     extraPackages = with pkgs; [
       intel-media-driver
-      vpl-gpu-rt          # QSV / oneVPL runtime for Xe
+      vpl-gpu-rt # QSV / oneVPL runtime for Xe
       libvdpau-va-gl
-      intel-compute-runtime          # OpenCL (default 'out' output)
-      intel-compute-runtime.drivers  # Level-Zero backend (libze_intel_gpu.so) —
-                                      # SEPARATE output from 'out'; extraPackages
-                                      # only wires the default output, so torch
-                                      # XPU (needs Level-Zero, not OpenCL) silently
-                                      # saw device count 0 without this explicit ref.
-      level-zero                     # the loader itself (libze_loader.so)
-      intel-graphics-compiler        # libigc.so.2 / libigdfcl.so.2 — JIT
-                                      # compiler the GPU driver calls into to
-                                      # build kernels at runtime. Listed as a
-                                      # BUILD dep of compute-runtime already,
-                                      # but that doesn't put it on the runtime
-                                      # lib path — needs its own explicit ref,
-                                      # same pattern as .drivers above.
+      intel-compute-runtime # OpenCL (default 'out' output)
+      intel-compute-runtime.drivers # Level-Zero backend (libze_intel_gpu.so) —
+      # SEPARATE output from 'out'; extraPackages
+      # only wires the default output, so torch
+      # XPU (needs Level-Zero, not OpenCL) silently
+      # saw device count 0 without this explicit ref.
+      level-zero # the loader itself (libze_loader.so)
+      intel-graphics-compiler # libigc.so.2 / libigdfcl.so.2 — JIT
+      # compiler the GPU driver calls into to
+      # build kernels at runtime. Listed as a
+      # BUILD dep of compute-runtime already,
+      # but that doesn't put it on the runtime
+      # lib path — needs its own explicit ref,
+      # same pattern as .drivers above.
     ];
   };
 
@@ -221,7 +240,10 @@
       address = [ "192.168.1.1/24" ];
       routes = [ { Gateway = "192.168.1.254"; } ];
       networkConfig = {
-        DNS = [ "192.168.1.254" "1.1.1.1" ];
+        DNS = [
+          "192.168.1.254"
+          "1.1.1.1"
+        ];
         # Single-port bridge, no guests during boot: don't stall ~30s waiting
         # for STP convergence before the link is usable.
         ConfigureWithoutCarrier = true;
@@ -261,7 +283,12 @@
 
   users.users.aldo = {
     isNormalUser = true;
-    extraGroups = [ "wheel" "incus-admin" "video" "render" ];
+    extraGroups = [
+      "wheel"
+      "incus-admin"
+      "video"
+      "render"
+    ];
     openssh.authorizedKeys.keys = [
       # Aldo's canonical key — Eliacim, his actual workstation. This is the one
       # that matters: it is where he sits.
@@ -278,10 +305,20 @@
   security.sudo.wheelNeedsPassword = false;
 
   environment.systemPackages = with pkgs; [
-    git vim htop tmux
-    zfs smartmontools nvme-cli ipmitool
-    pciutils usbutils ethtool
-    rsync curl jq
+    git
+    vim
+    htop
+    tmux
+    zfs
+    smartmontools
+    nvme-cli
+    ipmitool
+    pciutils
+    usbutils
+    ethtool
+    rsync
+    curl
+    jq
     fastfetch
   ];
 

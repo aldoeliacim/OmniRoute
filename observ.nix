@@ -8,19 +8,24 @@
 # `node` job's two static targets (pve, dionysus at their old LAN IPs) are
 # replaced by scraping the host's own node_exporter (services.nix) at
 # localhost — everything being scraped now runs ON this box.
-_:
-{
-  users.users.victoriametrics = { isSystemUser = true; group = "victoriametrics"; };
-  users.groups.victoriametrics = {};
+_: {
+  users.users.victoriametrics = {
+    isSystemUser = true;
+    group = "victoriametrics";
+  };
+  users.groups.victoriametrics = { };
 
   systemd.services.victoriametrics = {
     description = "VictoriaMetrics single-node TSDB";
     wantedBy = [ "multi-user.target" ];
     after = [ "network.target" ];
     serviceConfig = {
-      User = "victoriametrics"; Group = "victoriametrics";
+      User = "victoriametrics";
+      Group = "victoriametrics";
       ExecStart = "/opt/observ/victoria-metrics-prod -storageDataPath=/var/lib/victoria-metrics -httpListenAddr=:8428 -retentionPeriod=12 -memory.allowedPercent=60";
-      Restart = "on-failure"; RestartSec = 5; LimitNOFILE = 65536;
+      Restart = "on-failure";
+      RestartSec = 5;
+      LimitNOFILE = 65536;
     };
   };
 
@@ -29,21 +34,30 @@ _:
     wantedBy = [ "multi-user.target" ];
     after = [ "network.target" ];
     serviceConfig = {
-      User = "victoriametrics"; Group = "victoriametrics";
+      User = "victoriametrics";
+      Group = "victoriametrics";
       ExecStart = "/opt/observ/victoria-logs-prod -storageDataPath=/var/lib/victoria-logs -httpListenAddr=:9428 -retentionPeriod=6";
-      Restart = "on-failure"; RestartSec = 5; LimitNOFILE = 65536;
+      Restart = "on-failure";
+      RestartSec = 5;
+      LimitNOFILE = 65536;
     };
   };
 
   systemd.services.vmagent = {
     description = "vmagent — scrape homelab, push to local VM";
     wantedBy = [ "multi-user.target" ];
-    after = [ "network-online.target" "victoriametrics.service" ];
+    after = [
+      "network-online.target"
+      "victoriametrics.service"
+    ];
     wants = [ "network-online.target" ];
     serviceConfig = {
-      User = "victoriametrics"; Group = "victoriametrics";
+      User = "victoriametrics";
+      Group = "victoriametrics";
       ExecStart = "/opt/observ/vmagent-prod -promscrape.config=/etc/victoriametrics/vmagent.yml -promscrape.configCheckInterval=60s -remoteWrite.url=http://127.0.0.1:8428/api/v1/write -remoteWrite.tmpDataPath=/var/lib/vmagent -remoteWrite.maxDiskUsagePerURL=2GB -httpListenAddr=:8429";
-      Restart = "always"; RestartSec = 5; LimitNOFILE = 65536;
+      Restart = "always";
+      RestartSec = 5;
+      LimitNOFILE = 65536;
     };
   };
 
