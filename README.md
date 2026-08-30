@@ -216,11 +216,38 @@ sudo grep -rn "jellyfin" /etc/nixos/*.nix
 # 8. Run a program without installing it
 nix shell nixpkgs#htop -c htop
 
+# Lint the config (both are currently at zero findings)
+nix run nixpkgs#statix -- check .      # anti-patterns
+nix run nixpkgs#deadnix -- .           # unused bindings
+
 # 9. Free disk space (old generations pile up)
 sudo nix-collect-garbage -d          # nix-gc.timer already does this
 
 # 10. Update packages: bump the lock, rebuild
 sudo nix flake update /etc/nixos && sudo nixos-rebuild switch --flake /etc/nixos#huitecoya
+```
+
+### Linting
+
+```bash
+nix run nixpkgs#statix -- check .   # anti-patterns  (currently: 0)
+nix run nixpkgs#deadnix -- .        # unused bindings (currently: 0)
+nix run nixpkgs#deadnix -- --edit . # auto-remove unused args
+```
+
+**`statix.toml` disables one rule on purpose.** `repeated_keys` wants
+`services.radarr.*` + `services.sonarr.*` collapsed into a nested
+`services = { ... }` block. Both forms evaluate to the same thing, but the flat
+form is what the NixOS manual uses *and* what keeps `grep -rn "services.radarr"`
+working - the exact command section 8 tells you to use to find a service's
+owning module. The reasoning lives in `statix.toml` so nobody "fixes" it back.
+
+**Verify a cleanup changed nothing.** For source-only edits, compare the system
+derivation before and after - an identical hash means the built system is
+bit-for-bit unchanged, so there is no rebuild risk:
+
+```bash
+nix eval .#nixosConfigurations.huitecoya.config.system.build.toplevel.drvPath --raw
 ```
 
 **Always `git commit` in `/etc/nixos` after a change that works.** The repo is the
