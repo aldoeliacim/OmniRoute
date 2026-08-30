@@ -1,0 +1,258 @@
+# huitecoya — how this server is built
+
+**For: Aldo.** You built the old box on Proxmox. I rebuilt it on NixOS while you
+weren't looking, so this is the handover: what changed conceptually, where
+everything lives, and how to do the ten things you'll actually need to do.
+
+Verified live 2026-08-30. If something here disagrees with the machine, the
+machine is right — tell me and I'll fix the doc.
+
+---
+
+## 1. The one idea you need first
+
+On Proxmox you **did** things and the system remembered them: `apt install nginx`,
+edit `/etc/nginx/nginx.conf`, `systemctl enable`. The state of the box was the sum
+of every command anyone had ever run. That's why a rebuild was scary — nobody
+could enumerate those commands.
+
+NixOS inverts it. **A single git repo describes the whole machine, and the machine
+is regenerated from it.** You don't install; you *declare*, then rebuild.
+
+```
+/etc/nixos/*.nix   →   nixos-rebuild switch   →   running system
+   (the truth)              (the compiler)          (disposable)
+```
+
+Three consequences that will bite you if you forget them:
+
+1. **Hand-editing `/etc` does nothing durable.** Most of `/etc` is symlinks into
+   `/nix/store` (read-only). Edit `/etc/nginx/nginx.conf` and the next rebuild
+   overwrites it. *Change the `.nix` file instead.*
+2. **`apt`/`pacman` don't exist.** Nothing here is imperative-installed.
+   To add a package you add it to a `.nix` file and rebuild.
+3. **Every rebuild is a bootable generation.** Bad change → pick the previous
+   generation in the boot menu, or `nixos-rebuild switch --rollback`. This is why
+   I was willing to rebuild your production box: mistakes are one reboot from undone.
+
+**The repo is the backup.** `git@github.com:aldoeliacim/huitecoya.git`. Lose the
+disks and you rebuild this exact machine from that repo plus the ZFS data.
+
+---
+
+## 2. Hardware
+
+| Part | What |
+|---|---|
+| CPU | AMD **EPYC 7513**, 64 cores |
+| RAM | **251 GB** |
+| GPU | **Intel Arc B580** (Battlemage) — Jellyfin transcode + voice models |
+| Board | ASRock Rack **ROMED8-2T** |
+| OS | **NixOS 26.11 (Zokor)**, kernel 6.12.104 |
+
+The old PVE box was a Xeon E5-2680 v4 / 94 GB / RX 580. That hardware is now
+**Tania's PC** (`alheli`). The RX 580 is gone, so any `amdgpu` procedure you
+remember is dead — this box is `xe` (Intel).
+
+**BMC/IPMI at `192.168.1.9` does not work from the host.** NC-SI sideband shares
+the same BCM57416 LOM as `lan0` and the dedicated IPMI port is uncabled, so the
+host can't reach its own BMC. Out-of-band access goes through **`eliacim`**.
+
+---
+
+## 3. Storage — four ZFS pools, deliberately different
+
+```
+rpool     2×1.5TB Intel P4608 NVMe   MIRROR      root, /home, incus
+chill     1× 28TB ST28000NM000C      single      /chill  (media)
+cloud     1× 12TB HUH721212ALE601    single      /cloud  (images/backups)
+scratch   3× laptop HDDs             stripe      /scratch (throwaway)
+```
+
+**Only `rpool` is redundant.** That's a deliberate cost trade, not an oversight —
+but it means:
+
+- `chill` (22.6 TB of media) dies with one disk. Re-downloadable, so acceptable.
+- **`cloud` holds the only copy of the 605 GB Micron disk image** and has no
+  redundancy. ⚠️ If that image matters, mirror it off-box.
+- `scratch` is a *stripe* of three old laptop drives — any one failing loses all
+  of it. Treat as scratch, as named.
+
+⚠️ **`chill` is at 88%**, past ZFS's ~80% performance cliff. It'll get slow before
+it gets full.
+
+**Snapshots run automatically** (frequent/hourly/daily/weekly timers), but only on
+datasets tagged `com.sun:auto-snapshot=true` — currently `rpool/home` and
+`rpool/var`. **Media and `/cloud` are NOT snapshotted.**
+
+### The mirrored-root gotcha
+
+Mirroring root gives you two disks but UEFI only boots one ESP. If the first NVMe
+dies, an unsynced second ESP means the box won't boot — a mirror that doesn't
+survive the failure it exists for. Hence **`sync-esp.timer`**: it mirrors
+`/boot` to the second P4608's ESP so either half can boot alone.
+
+---
+
+## 4. Networking
+
+| Interface | Address | Role |
+|---|---|---|
+| `vmbr0` | **192.168.1.1/24** | LAN bridge (kept the PVE-era name for muscle memory) |
+| `tailscale0` | **100.64.0.9** | tailnet, node ID 18 |
+| `incusbr0` | 10.10.10.1/24 | Incus containers |
+| `docker0` / `br-…` | 172.17-18.x | Docker |
+
+Gateway is `192.168.1.254` (the Telmex router). **The box is `.1`, not the router**
+— unusual, deliberate, and it will confuse you at 3am.
+
+**huitecoya advertises `192.168.1.0/24` to the tailnet**, so anything on the
+tailnet can reach the whole LAN through it. This broke during the rebuild (the
+old `pve` Headscale node was *deleted*, not renamed, and the new node came up with
+no routes) — including BMC access during an outage. Fixed with
+`useRoutingFeatures = "both"` + `--advertise-routes`, then approved in Headscale.
+
+> ⚠️ **NixOS gotcha:** `extraUpFlags` only apply when `tailscale up` actually runs.
+> On an already-authenticated node, a rebuild keeps the old settings. To change
+> routes on a live node use **`tailscale set`**, not a rebuild.
+
+---
+
+## 5. The config repo — what each file owns
+
+17 modules, imported by `flake.nix`. Split by concern so you can read one file to
+understand one subsystem.
+
+| File | Owns |
+|---|---|
+| `configuration.nix` | base: users, SSH, ZFS, firewall, tailscale, hostname, `sync-esp` |
+| `disko.nix` | **declarative partitioning** — the disk layout above, as code |
+| `chill.nix` | the *arr stack: jellyfin, radarr, sonarr, prowlarr, bazarr, qbittorrent, seerr, unpackerr, flaresolverr |
+| `chill-custom.nix` | your own Chill services: portal, studio, payments, io-gate, seerr-webhook |
+| `chill-extra.nix` | jfa-go, whisper-arc, retro-station, pipewire/seatd |
+| `chill-stats.nix` | chill-stats |
+| `ingress.nix` | **nginx + cloudflared** — all public entry |
+| `observ.nix` | grafana, victoriametrics, victorialogs, vmagent |
+| `hal-compute.nix` | docker, firecrawl, hal-tv, whisper-tv |
+| `hal-voice.nix` | f5-arc, gsv-arc (TTS) + venv provisioning |
+| `skullking.nix` | skullking app + mongodb + redis |
+| `quetzalogic-backend.nix` | quetzalogic backend |
+| `arena101.nix` | arena101 |
+| `host-services.nix` | samba, postfix, fail2ban, smartd, ddclient |
+| `services.nix` | incus, immich, cockpit, prometheus |
+| `gpu-watchdog.nix` | reboots the host on an Arc GT-reset storm |
+| `flake.nix` | pins nixpkgs + imports everything |
+
+**Why a pinned second nixpkgs?** `nixpkgs-esde` pins an old tree purely for
+`es-de` (retro-station), which current nixpkgs removed over freeimage CVEs.
+Vendoring just the recipe failed — it needed contemporary private headers — so the
+whole tree is pinned, isolated to that one package.
+
+---
+
+## 6. Public entry — two independent paths
+
+```
+Internet ──► Cloudflare ──► cloudflared tunnel `pve-homelab` ──► nginx ──► service
+                                                                  (127.0.0.1:PORT)
+LAN/tailnet ─────────────────────────────────────────────────────► nginx / port
+```
+
+There is **no open inbound port on your router**. Everything public arrives
+through the Cloudflare tunnel, which dials *out*. That's why services keep working
+when your WAN IP changes and why there's no port-forward to maintain.
+
+⚠️ nginx still serves 8 vhosts from **`/etc/nginx-migrated/sites-enabled/`** —
+imperative leftovers from the PVE migration, *not* declared in `ingress.nix`.
+That's real technical debt: those files are exactly the kind of state NixOS is
+supposed to eliminate, and a `nixos-rebuild` won't recreate them if lost.
+
+---
+
+## 7. Containers — Incus only, and only for CI
+
+Proxmox LXC is gone. **All 8 former LXC guests are retired** — `dionysus`,
+`observ`, `pve-compute`, `hal-compute`, `cloud`, `meliland-arch`, `gh-runner`,
+`aldo`, plus the `pve-windows` VM. Everything they ran is now a native systemd
+unit on the host.
+
+What remains is **Incus** with exactly two containers, both GitHub Actions runners:
+
+| Container | IP | Purpose |
+|---|---|---|
+| `gh-runner` | 10.10.10.51 | 23 runners across 3 tenants (dds, qzl, hermes) |
+| `gh-runner-zeroclaw` | 10.10.10.50 | zeroclaw CI |
+
+`dionysus`, `pve-compute`, `hal-compute`, `janus` are now just **SSH aliases for
+huitecoya itself** — old names, same box. `pct` does not exist.
+
+---
+
+## 8. The ten things you'll actually do
+
+```bash
+# 1. Change anything: edit the .nix, then
+sudo nixos-rebuild switch --flake /etc/nixos#huitecoya
+
+# 2. Test without committing to it (reverts on reboot)
+sudo nixos-rebuild test --flake /etc/nixos#huitecoya
+
+# 3. Undo a bad change
+sudo nixos-rebuild switch --rollback     # or pick an older generation at boot
+
+# 4. See what generations exist
+nixos-rebuild list-generations
+
+# 5. Service status / logs — normal systemd, nothing exotic
+systemctl status jellyfin
+journalctl -u jellyfin -f
+
+# 6. What is this service's config? (units are generated, so read the source)
+systemctl cat jellyfin
+
+# 7. Find which .nix owns a service
+sudo grep -rn "jellyfin" /etc/nixos/*.nix
+
+# 8. Run a program without installing it
+nix shell nixpkgs#htop -c htop
+
+# 9. Free disk space (old generations pile up)
+sudo nix-collect-garbage -d          # nix-gc.timer already does this
+
+# 10. Update packages: bump the lock, rebuild
+sudo nix flake update /etc/nixos && sudo nixos-rebuild switch --flake /etc/nixos#huitecoya
+```
+
+**Always `git commit` in `/etc/nixos` after a change that works.** The repo is the
+machine; an uncommitted change is an undocumented one.
+
+---
+
+## 9. Things that will surprise you
+
+- **`python3` is not on `PATH`** for scripts, even though Python exists. Nix only
+  exposes what's declared. Use `nix shell nixpkgs#python3 -c ...` or run the
+  parsing on another box (I hit this counting Radarr's library).
+- **`/etc/nginx-migrated/`** is imperative debt, see §6.
+- **`systemctl cat`, not `cat /etc/systemd/…`** — units live in `/nix/store`.
+- **A rebuild won't re-run `tailscale up`** (see §4).
+- **The GPU watchdog reboots the whole host** if the `xe` driver enters a GT reset
+  storm — checked every 60s, `reboot -ff`. If the box reboots unexpectedly, check
+  `journalctl -u xe-gpu-watchdog` before blaming hardware.
+- **`chill` at 88%** — plan an eviction pass.
+- **ECC**: ~281 corrected errors per boot on the A1 rank, UE=0. The A1↔B1 DIMM
+  swap test still needs a physical visit.
+
+---
+
+## 10. If it won't boot
+
+1. At the boot menu, pick the **previous generation**. NixOS keeps them; this is
+   the single biggest safety net you gained in the migration.
+2. If the first NVMe died, the second ESP is synced (`sync-esp.timer`) — it should
+   boot from either half.
+3. No console? BMC is unreachable from the host by design (§2) — go through
+   **`eliacim`** on the LAN.
+4. Worst case: boot a NixOS ISO, `zpool import -f rpool`, and
+   `nixos-install --flake` from the git repo. The machine is reproducible; that's
+   the whole point.

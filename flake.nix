@@ -40,6 +40,7 @@
             ./quetzalogic-backend.nix
             ./arena101.nix
             ./host-services.nix
+        ./gpu-watchdog.nix
         ./services.nix
       ];
     };
