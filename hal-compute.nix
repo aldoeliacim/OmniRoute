@@ -8,18 +8,34 @@
 # here that collides, so this one moves to 8082.
 { config, pkgs, lib, ... }:
 {
-  # ── hal-tv: stdlib-only python, no venv needed ──────────────────────────
+  # The TV reaches the brain over the LAN. Without this the firewall drops
+  # every connection from 192.168.1.55 and the app hangs on THINKING with
+  # "failed to connect to /192.168.1.1 (port 8099) after 8000ms" -- the eye
+  # goes yellow and nothing else ever happens, because that is exactly where
+  # HalTurn.post() blocks. The polls fail the same way, silently.
+  networking.firewall.allowedTCPPorts = [ 8099 ];
+
+  # -- hal-tv: stdlib-only python, no venv needed --------------------------
   systemd.services.hal-tv = {
     description = "HAL TV brain — assistant-button endpoint for the living-room BRAVIA";
     wantedBy = [ "multi-user.target" ];
     after = [ "network-online.target" "whisper-tv.service" ];
     wants = [ "network-online.target" "whisper-tv.service" ];
     environment.HAL_TV_WHISPER = "http://127.0.0.1:8082/inference";
+    # HERMES_HOST default is the alias aldo@quetzalogic: root cannot resolve it
+    # (no ~/.ssh/config for root) AND the gateway user is hal, not aldo -- a
+    # wrong username makes every agent turn fail instantly and silently fall
+    # back to the slow path. Pin user + tailnet IP.
+    environment.HAL_TV_HERMES_HOST = "hal@100.64.0.0";
+    # TTS services (f5-arc/gsv-arc) now run on THIS host; brain default still
+    # points at 100.64.1.3 (dead dionysus). Point at localhost.
+    environment.HAL_TV_TTS_ES = "http://127.0.0.1:8124/tts";
+    environment.HAL_TV_TTS_EN = "http://127.0.0.1:9880/tts";
     serviceConfig = {
       ExecStart = "${pkgs.python3}/bin/python3 /opt/hal_tv_brain.py";
       Restart = "always"; RestartSec = 5;
     };
-    path = [ pkgs.ffmpeg ];  # brain.py shells out to it (audio conversion)
+    path = [ pkgs.ffmpeg pkgs.curl pkgs.openssh pkgs.bash ];  # brain.py shells out: curl->whisper/agent, ssh->gateway/TTS, ffmpeg->audio, bash
   };
 
   systemd.services.whisper-tv = {
