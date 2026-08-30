@@ -20,7 +20,7 @@
     # free and debug for real.
   };
 
-  outputs = { self, nixpkgs, disko, nixpkgs-esde, ... }: {
+  outputs = { nixpkgs, disko, nixpkgs-esde, ... }: {
     nixosConfigurations.huitecoya = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = { inherit nixpkgs-esde; };

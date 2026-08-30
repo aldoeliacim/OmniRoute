@@ -2,7 +2,7 @@
 # Proxmox HOST rootfs (not in any CT), which is why it was missed until the
 # ingress sweep caught its vhost proxying to a dead :8000. FastAPI +
 # mongodb + redis, all native/nixpkgs — no foreign binaries needed here.
-{ config, pkgs, lib, ... }:
+{ pkgs, lib, ... }:
 let
   # Source venv was python3.13 (verified: .venv/lib/python3.13/site-packages
   # on the old host) — pyyaml_ft==8.0.0 in the freeze requires >=3.13 and

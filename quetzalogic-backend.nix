@@ -1,7 +1,7 @@
 # quetzalogic-backend — Nexa AI chat assistant API for quetzalogic.tech,
 # proxied at /api/ (see nginx sites-available/quetzalogic on the old host).
 # Small single-file FastAPI app, python3.13 venv (confirmed from source).
-{ config, pkgs, lib, ... }:
+{ pkgs, ... }:
 let
   py = pkgs.python313;
 in

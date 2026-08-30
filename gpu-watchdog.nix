@@ -1,4 +1,4 @@
-{ config, pkgs, lib, ... }:
+{ pkgs, ... }:
 # Auto-recover the Arc B580 when its xe driver falls into an unrecoverable GT
 # reset storm (see configuration.nix kernel note: 6.12 is the newest kernel the
 # NIC+ZFS constraint allows, and its Battlemage xe support is a stub). Observed

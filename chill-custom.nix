@@ -2,7 +2,7 @@
 # Ported from CT102 units verbatim (ExecStart/User/env preserved); payloads
 # live in /opt exactly as before. Python venv for chill-payments is rebuilt
 # on this OS (old one carried Arch glibc paths) by a oneshot before start.
-{ config, pkgs, lib, ... }:
+{ pkgs, ... }:
 let
   # Deps from /opt/Chill/pyproject.toml (read, not guessed): flask, requests,
   # stripe, gunicorn.

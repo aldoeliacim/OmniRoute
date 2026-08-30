@@ -8,7 +8,7 @@
 # Requirements files (f5/gsv-requirements.txt) are the EXACT freeze of the
 # CT102 venvs (site-packages dist-info, 164/211 pkgs) — same torch==2.13.0+xpu
 # both services were proven to run on before tonight, not a guessed version.
-{ config, pkgs, lib, ... }:
+{ pkgs, lib, ... }:
 let
   # pkgs.python3 floats to whatever this nixpkgs tree's default is (3.14
   # here) — the XPU wheels are cp312-only and the original venvs were 3.12.

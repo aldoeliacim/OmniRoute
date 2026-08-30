@@ -1,6 +1,6 @@
 # chill-stats — Jellyfin dashboard proxy API, hal.aldo.pw/chill/api/.
 # Pure Node stdlib (http only), zero deps — no venv/npm needed at all.
-{ config, pkgs, lib, ... }:
+{ pkgs, ... }:
 {
   environment.systemPackages = [ pkgs.nodejs ];
 

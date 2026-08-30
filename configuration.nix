@@ -1,5 +1,5 @@
 # huitecoya — host configuration.
-{ config, pkgs, lib, ... }:
+{ pkgs, ... }:
 {
   # ── boot ──────────────────────────────────────────────────────────────────
   # Kernel 6.18 — the newest kernel ZFS 2.4.3 actually builds against.

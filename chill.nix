@@ -2,7 +2,7 @@
 # State restored from the CT102 image; media on /chill, downloads on
 # /downloads — same paths the container used via mp0/mp1, so every DB's
 # absolute paths keep working unchanged.
-{ config, pkgs, lib, ... }:
+{ pkgs, ... }:
 {
   # ── media core (all nixpkgs modules) ─────────────────────────────────────
   services.jellyfin = {

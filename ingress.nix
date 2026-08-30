@@ -8,7 +8,7 @@
 # ponytail: vhost files are imported VERBATIM from /opt/migration/nginx with
 # guest IPs rewritten to localhost by activation sed — declarativizing 8
 # hand-grown vhosts into pure nix is a later cleanup, not a today blocker.
-{ config, pkgs, lib, ... }:
+{ pkgs, lib, ... }:
 {
   services.cloudflared = {
     enable = true;

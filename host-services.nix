@@ -10,7 +10,7 @@
 #   mnt-dionysus / mnt-dds-marketing - automounts for CTs that no longer exist
 #   winbind       - AD integration; samba here is standalone
 #   defunct       - unit had no ExecStart, was already broken
-{ config, pkgs, lib, ... }:
+{ pkgs, ... }:
 {
   # ── ddclient ──────────────────────────────────────────────────────────────
   # LOAD-BEARING. chill.watch is an UNPROXIED A record pointing at the home

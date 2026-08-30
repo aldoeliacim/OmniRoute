@@ -6,7 +6,7 @@
 # one serves the TV assistant button on the SMALL model, tuned for latency —
 # same port (8081) in the old topology because they lived on different boxes;
 # here that collides, so this one moves to 8082.
-{ config, pkgs, lib, ... }:
+{ pkgs, ... }:
 {
   # The TV reaches the brain over the LAN. Without this the firewall drops
   # every connection from 192.168.1.55 and the app hangs on THINKING with

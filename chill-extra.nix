@@ -1,5 +1,5 @@
 # jfa-go + retro-station + voice stack. All from CT102, payloads in /opt.
-{ config, pkgs, lib, nixpkgs-esde, ... }:
+{ pkgs, lib, nixpkgs-esde, ... }:
 let
   # es-de from the pinned pre-removal tree — its own deps, its own consent.
   # (Current nixpkgs removed emulationstation-de outright over freeimage CVEs,
