@@ -46,7 +46,11 @@
           # literal path (Nix interpolates, the shell never globs), so nixfmt
           # checks nothing and exits 0 - the check passes for ANY input.
           cd ${./.}
-          nixfmt --check *.nix
+          # --strict: stricter line-breaking mode.
+          # --verify: nixfmt sanity-checks its own output, so a formatter bug
+          #           that changed meaning fails here instead of silently
+          #           landing in the config.
+          nixfmt --check --strict --verify *.nix
           touch $out
         '';
 
@@ -64,7 +68,9 @@
 
         # Unused bindings. --fail turns findings into a non-zero exit.
         deadnix = pkgs.runCommand "check-deadnix" { nativeBuildInputs = [ pkgs.deadnix ]; } ''
-          deadnix --fail ${./.}
+          # --hidden also scans .*.nix; without it a stray hidden file
+          # silently skips the gate.
+          deadnix --fail --hidden ${./.}
           touch $out
         '';
       };

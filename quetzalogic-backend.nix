@@ -6,12 +6,15 @@ let
   py = pkgs.python313;
 in
 {
-  users.users.quetzalogic-backend = {
-    isSystemUser = true;
-    group = "quetzalogic-backend";
-    home = "/var/lib/quetzalogic-backend";
+  users = {
+    users.quetzalogic-backend = {
+      isSystemUser = true;
+      group = "quetzalogic-backend";
+      home = "/var/lib/quetzalogic-backend";
+    };
+
+    groups.quetzalogic-backend = { };
   };
-  users.groups.quetzalogic-backend = { };
   systemd.tmpfiles.rules = [
     "d /var/lib/quetzalogic-backend 0750 quetzalogic-backend quetzalogic-backend -"
   ];

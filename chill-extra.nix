@@ -27,12 +27,15 @@ in
 {
   # ── jfa-go: Arch binary under nix-ld (runs, verified). ──────────────────
   # ponytail: foreign binary; package with buildGoModule when it breaks.
-  users.users.jfa-go = {
-    isSystemUser = true;
-    group = "jfa-go";
-    home = "/var/lib/jfa-go";
+  users = {
+    users.jfa-go = {
+      isSystemUser = true;
+      group = "jfa-go";
+      home = "/var/lib/jfa-go";
+    };
+
+    groups.jfa-go = { };
   };
-  users.groups.jfa-go = { };
   systemd.services.jfa-go = {
     wantedBy = [ "multi-user.target" ];
     after = [
@@ -51,11 +54,14 @@ in
   # The whole udevd bug class from the LXC era is gone: real udevd runs here.
   # Keep SDL_JOYSTICK_DISABLE_UDEV=1 anyway (proven stable) until pad
   # hotplug is re-verified natively; then drop it.
-  services.seatd.enable = true;
-  services.pipewire = {
-    enable = true;
-    alsa.enable = true;
-    pulse.enable = true;
+  services = {
+    seatd.enable = true;
+
+    pipewire = {
+      enable = true;
+      alsa.enable = true;
+      pulse.enable = true;
+    };
   };
   users.users.aldo.extraGroups = [
     "seat"
@@ -72,42 +78,45 @@ in
     pcsx2
     grim
   ];
-  systemd.services.retro-station = {
-    wantedBy = [ "multi-user.target" ];
-    after = [ "systemd-user-sessions.service" ];
-    serviceConfig = {
-      User = "aldo";
-      PAMName = "login";
-      TTYPath = "/dev/tty2";
-      ExecStart = "/usr/local/bin/retro-station.sh";
-      Restart = "always";
-      RestartSec = 3;
+  systemd = {
+    services.retro-station = {
+      wantedBy = [ "multi-user.target" ];
+      after = [ "systemd-user-sessions.service" ];
+      serviceConfig = {
+        User = "aldo";
+        PAMName = "login";
+        TTYPath = "/dev/tty2";
+        ExecStart = "/usr/local/bin/retro-station.sh";
+        Restart = "always";
+        RestartSec = 3;
+      };
+      environment = {
+        SEATD_VTBOUND = "0";
+        XDG_RUNTIME_DIR = "/run/user/1000";
+        SDL_AUDIODRIVER = "pipewire";
+        SDL_JOYSTICK_DISABLE_UDEV = "1";
+        # sdl2-compat is a SHIM: its libSDL2.so dlopen()s libSDL3.so at runtime,
+        # so SDL3 never lands in es-de's closure and it dies AFTER cage has
+        # modeset — reads like a display bug, isn't.
+        # Pair by tree: es-de is pinned, links the pinned shim 2.32.52, which
+        # wants the pinned SDL3 3.2.10. (Current nixpkgs' shim 2.32.70 refuses
+        # 3.2.10 outright — "SDL3 library is too old, need at least 3.2.12" —
+        # so the two trees must not be mixed.)
+        # With this pairing SDL3 loads cleanly and the remaining failure is the
+        # genuine upstream one: "Couldn't create SDL window. Invalid window".
+        # ponytail: that window bug is unfixed — es-de 3.2.0 on sdl2-compat
+        # under cage. Next lever is a newer ES-DE built from source, not nixpkgs
+        # (which dropped the package over freeimage CVEs).
+        LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs-esde.sdl3 ];
+      };
     };
-    environment = {
-      SEATD_VTBOUND = "0";
-      XDG_RUNTIME_DIR = "/run/user/1000";
-      SDL_AUDIODRIVER = "pipewire";
-      SDL_JOYSTICK_DISABLE_UDEV = "1";
-      # sdl2-compat is a SHIM: its libSDL2.so dlopen()s libSDL3.so at runtime,
-      # so SDL3 never lands in es-de's closure and it dies AFTER cage has
-      # modeset — reads like a display bug, isn't.
-      # Pair by tree: es-de is pinned, links the pinned shim 2.32.52, which
-      # wants the pinned SDL3 3.2.10. (Current nixpkgs' shim 2.32.70 refuses
-      # 3.2.10 outright — "SDL3 library is too old, need at least 3.2.12" —
-      # so the two trees must not be mixed.)
-      # With this pairing SDL3 loads cleanly and the remaining failure is the
-      # genuine upstream one: "Couldn't create SDL window. Invalid window".
-      # ponytail: that window bug is unfixed — es-de 3.2.0 on sdl2-compat
-      # under cage. Next lever is a newer ES-DE built from source, not nixpkgs
-      # (which dropped the package over freeimage CVEs).
-      LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs-esde.sdl3 ];
-    };
-  };
-  systemd.services.retro-quit-watch = {
-    wantedBy = [ "multi-user.target" ];
-    serviceConfig = {
-      ExecStart = "${pkgs.python3}/bin/python3 /usr/local/bin/retro-quit-watch.py";
-      Restart = "on-failure";
+
+    services.retro-quit-watch = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        ExecStart = "${pkgs.python3}/bin/python3 /usr/local/bin/retro-quit-watch.py";
+        Restart = "on-failure";
+      };
     };
   };
 

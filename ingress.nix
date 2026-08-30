@@ -8,8 +8,7 @@
 # ponytail: vhost files are imported VERBATIM from /opt/migration/nginx with
 # guest IPs rewritten to localhost by activation sed — declarativizing 8
 # hand-grown vhosts into pure nix is a later cleanup, not a today blocker.
-{ pkgs, lib, ... }:
-{
+{ pkgs, lib, ... }: {
   services.cloudflared = {
     enable = true;
     tunnels."5361b254-30ca-4d46-be56-d4003f64ee86" = {
@@ -84,8 +83,6 @@
 
   # jfa-go writes a config backup INTO its own config dir on every start —
   # that dir must stay writable by the service, not root-owned 755.
-  systemd.tmpfiles.rules = [
-    "d /etc/jfa-go 0750 jfa-go jfa-go -"
-  ];
+  systemd.tmpfiles.rules = [ "d /etc/jfa-go 0750 jfa-go jfa-go -" ];
 
 }

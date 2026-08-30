@@ -17,12 +17,15 @@ let
   py = pkgs.python312;
 in
 {
-  users.users.hal-voice = {
-    isSystemUser = true;
-    group = "hal-voice";
-    home = "/var/lib/hal-voice";
+  users = {
+    users.hal-voice = {
+      isSystemUser = true;
+      group = "hal-voice";
+      home = "/var/lib/hal-voice";
+    };
+
+    groups.hal-voice = { };
   };
-  users.groups.hal-voice = { };
   systemd.tmpfiles.rules = [
     "d /var/lib/hal-voice 0750 hal-voice hal-voice -"
     "d /var/lib/hal-voice/numba-cache 0750 hal-voice hal-voice -"
@@ -90,8 +93,11 @@ in
     '';
   };
 
-  environment.etc."hal-voice/f5-requirements.txt".source = ./f5-requirements.txt;
-  environment.etc."hal-voice/gsv-requirements.txt".source = ./gsv-requirements.txt;
+  environment = {
+    etc."hal-voice/f5-requirements.txt".source = ./f5-requirements.txt;
+
+    etc."hal-voice/gsv-requirements.txt".source = ./gsv-requirements.txt;
+  };
 
   systemd.services.f5-arc = {
     description = "F5-Spanish HAL voice (warm) on Arc B580 XPU";

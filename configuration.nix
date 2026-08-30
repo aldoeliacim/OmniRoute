@@ -1,6 +1,5 @@
 # huitecoya — host configuration.
-{ pkgs, ... }:
-{
+{ pkgs, ... }: {
   # ── boot ──────────────────────────────────────────────────────────────────
   # Kernel 6.18 — the newest kernel ZFS 2.4.3 actually builds against.
   #
@@ -42,13 +41,21 @@
   # compatibility, so a premature bump fails the BUILD, never the boot.
   boot.kernelPackages = pkgs.linuxPackages_6_12;
 
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.efi.canTouchEfiVariables = true;
-  boot.loader.systemd-boot.configurationLimit = 20;
+  boot = {
+    loader.systemd-boot.enable = true;
 
-  boot.supportedFilesystems = [ "zfs" ];
-  boot.zfs.package = pkgs.zfs_2_4;
-  boot.zfs.forceImportRoot = false;
+    loader.efi.canTouchEfiVariables = true;
+
+    loader.systemd-boot.configurationLimit = 20;
+  };
+
+  boot = {
+    supportedFilesystems = [ "zfs" ];
+
+    zfs.package = pkgs.zfs_2_4;
+
+    zfs.forceImportRoot = false;
+  };
 
   # The three data pools. Exported cleanly before the board swap, so no -f and
   # no hostid complaints on import.
@@ -72,50 +79,59 @@
   '';
 
   # ── identity ──────────────────────────────────────────────────────────────
-  networking.hostName = "huitecoya";
-  # ZFS requires a stable hostId; changing it later makes the pools look
-  # foreign and demand -f on import. So it gets picked once, deliberately.
-  # 0xfee1dead is LINUX_REBOOT_MAGIC1 (include/uapi/linux/reboot.h) — the
-  # value the kernel demands before it will honour reboot(). Fitting for a
-  # box whose whole selling point is that a bad rebuild is one reboot away
-  # from being undone.
-  networking.hostId = "fee1dead";
+  networking = {
+    hostName = "huitecoya";
+
+    # ZFS requires a stable hostId; changing it later makes the pools look
+    # foreign and demand -f on import. So it gets picked once, deliberately.
+    # 0xfee1dead is LINUX_REBOOT_MAGIC1 (include/uapi/linux/reboot.h) — the
+    # value the kernel demands before it will honour reboot(). Fitting for a
+    # box whose whole selling point is that a bad rebuild is one reboot away
+    # from being undone.
+    hostId = "fee1dead";
+  };
 
   time.timeZone = "America/Mexico_City";
 
   # ── nix ───────────────────────────────────────────────────────────────────
-  nix.settings = {
-    experimental-features = [
-      "nix-command"
-      "flakes"
-    ];
-    auto-optimise-store = true;
-    max-jobs = "auto";
-  };
-  nix.gc = {
-    automatic = true;
-    dates = "weekly";
-    options = "--delete-older-than 30d";
+  nix = {
+    settings = {
+      experimental-features = [
+        "nix-command"
+        "flakes"
+      ];
+      auto-optimise-store = true;
+      max-jobs = "auto";
+    };
+
+    gc = {
+      automatic = true;
+      dates = "weekly";
+      options = "--delete-older-than 30d";
+    };
   };
 
   # ── the P4608 is one card: mirror the ESP or lose bootability ────────────
   # ZFS mirroring protects the root filesystem, not the bootloader. Without
   # this, losing the half that holds /boot leaves an intact pool on an
   # unbootable machine.
-  systemd.services.sync-esp = {
-    description = "Mirror ESP to the second P4608 half";
-    wantedBy = [ "multi-user.target" ];
-    after = [ "local-fs.target" ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.rsync}/bin/rsync -a --delete /boot/ /boot-fallback/
-    '';
-  };
-  systemd.timers.sync-esp = {
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = "daily";
-      Persistent = true;
+  systemd = {
+    services.sync-esp = {
+      description = "Mirror ESP to the second P4608 half";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "local-fs.target" ];
+      serviceConfig.Type = "oneshot";
+      script = ''
+        ${pkgs.rsync}/bin/rsync -a --delete /boot/ /boot-fallback/
+      '';
+    };
+
+    timers.sync-esp = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "daily";
+        Persistent = true;
+      };
     };
   };
 
@@ -124,28 +140,34 @@
   # monthly schedule overlapped itself and the pool was effectively never
   # verified end to end. The raised scan limits above fix the throughput;
   # monthly is then a real cadence rather than an aspiration.
-  services.zfs.autoScrub = {
-    enable = true;
-    interval = "monthly";
-    pools = [
-      "rpool"
-      "chill"
-      "cloud"
-      "scratch"
-    ];
-  };
-  services.zfs.autoSnapshot = {
-    enable = true;
-    frequent = 4;
-    hourly = 24;
-    daily = 7;
-    weekly = 4;
-    monthly = 3;
+  services = {
+    zfs.autoScrub = {
+      enable = true;
+      interval = "monthly";
+      pools = [
+        "rpool"
+        "chill"
+        "cloud"
+        "scratch"
+      ];
+    };
+
+    zfs.autoSnapshot = {
+      enable = true;
+      frequent = 4;
+      hourly = 24;
+      daily = 7;
+      weekly = 4;
+      monthly = 3;
+    };
   };
 
   # ── hardware ──────────────────────────────────────────────────────────────
-  hardware.enableRedistributableFirmware = true;
-  hardware.cpu.amd.updateMicrocode = true;
+  hardware = {
+    enableRedistributableFirmware = true;
+
+    cpu.amd.updateMicrocode = true;
+  };
 
   # Arc B580 (Battlemage G21). On the host, so Jellyfin opens /dev/dri
   # directly — no VFIO, no container passthrough, no ReBAR-into-guest problem.
@@ -210,8 +232,11 @@
   # ponytail: driver-match enslaves both onboard ports. Pin by MAC with a
   # systemd.network.links entry once the real address is read off the booted
   # system — `ip -o link show` on first successful boot.
-  networking.useNetworkd = true;
-  networking.useDHCP = false;
+  networking = {
+    useNetworkd = true;
+
+    useDHCP = false;
+  };
 
   systemd.network = {
     enable = true;

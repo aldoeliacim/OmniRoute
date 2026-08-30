@@ -9,11 +9,14 @@
 # replaced by scraping the host's own node_exporter (services.nix) at
 # localhost — everything being scraped now runs ON this box.
 _: {
-  users.users.victoriametrics = {
-    isSystemUser = true;
-    group = "victoriametrics";
+  users = {
+    users.victoriametrics = {
+      isSystemUser = true;
+      group = "victoriametrics";
+    };
+
+    groups.victoriametrics = { };
   };
-  users.groups.victoriametrics = { };
 
   systemd.services.victoriametrics = {
     description = "VictoriaMetrics single-node TSDB";
@@ -105,7 +108,5 @@ _: {
   # Content was seeded once by hand (CT103's original default key, so the
   # restored DB's encrypted secrets keep decrypting). `z` only fixes
   # ownership/mode on boot — never truncates, unlike tmpfiles type `f`.
-  systemd.tmpfiles.rules = [
-    "z /etc/observ-secrets/grafana-secret-key 0400 grafana grafana -"
-  ];
+  systemd.tmpfiles.rules = [ "z /etc/observ-secrets/grafana-secret-key 0400 grafana grafana -" ];
 }

@@ -2,8 +2,7 @@
 # State restored from the CT102 image; media on /chill, downloads on
 # /downloads — same paths the container used via mp0/mp1, so every DB's
 # absolute paths keep working unchanged.
-{ pkgs, ... }:
-{
+{ pkgs, ... }: {
   # ── media core (all nixpkgs modules) ─────────────────────────────────────
   services.jellyfin = {
     enable = true;
@@ -11,10 +10,15 @@
     # /var/lib/jellyfin restored from CT102 (20G: DB, metadata, artwork).
   };
 
-  services.radarr.enable = true;
-  services.sonarr.enable = true;
-  services.prowlarr.enable = true;
-  services.bazarr.enable = true;
+  services = {
+    radarr.enable = true;
+
+    sonarr.enable = true;
+
+    prowlarr.enable = true;
+
+    bazarr.enable = true;
+  };
 
   services.seerr = {
     # nixpkgs ships this as the seerr fork (pkg name seerr-3.4.1) under the

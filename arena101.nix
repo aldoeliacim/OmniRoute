@@ -9,12 +9,15 @@
 # arena101.aldo.pw vhost was serving qBittorrent's WebUI to the internet until
 # this migration caught it. The matching vhost rewrite lives in ingress.nix.
 _: {
-  users.users.arena101 = {
-    isSystemUser = true;
-    group = "arena101";
-    home = "/var/lib/arena101";
+  users = {
+    users.arena101 = {
+      isSystemUser = true;
+      group = "arena101";
+      home = "/var/lib/arena101";
+    };
+
+    groups.arena101 = { };
   };
-  users.groups.arena101 = { };
   systemd.tmpfiles.rules = [
     "d /var/lib/arena101 0750 arena101 arena101 -"
     # ARENA_JWT_SECRET lives here, not in the unit — `systemctl cat` is

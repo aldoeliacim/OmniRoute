@@ -1,23 +1,30 @@
 # statix configuration for the huitecoya NixOS config.
 #
-# W20 "Avoid repeated keys in attribute sets" is DISABLED deliberately.
+# repeated_keys is disabled for a NARROW, MEASURED reason.
 #
-# statix wants `services.radarr.enable` + `services.sonarr.enable` collapsed
-# into `services = { radarr.enable = ...; sonarr.enable = ...; }`. Both forms
-# evaluate identically, but the flat form is what every NixOS manual, wiki page
-# and module example uses — and, more practically, it is what makes the config
-# greppable:
+# 44 of the 62 findings were genuinely collapsible and HAVE been fixed - see
+# the "collapse repeated top-level keys" commit. What remains is 13 findings
+# where the repeated key is split by unrelated code, e.g. in hal-voice.nix:
 #
-#     grep -rn "services.radarr" /etc/nixos/*.nix
+#     systemd.tmpfiles.rules = [ ... ];    # line 29
+#     # ~10GB of wheels every activation.
+#     systemd.services.hal-voice-venvs-provision = { ... };   # line 39
 #
-# That command is the documented way to find which module owns a service
-# (README §8). Collapsing the keys silently breaks it: the string
-# "services.radarr" would no longer appear anywhere in the repo. A lint that
-# makes a codebase harder to navigate is not worth obeying.
+# Merging those means hoisting members across ~10 lines of unrelated
+# declarations, which tears each comment away from the thing it explains. The
+# comments in this config are the reason it is maintainable at all (the
+# qbittorrent port collision, the pinned SDL trees, the tailscale route
+# regression), so that trade is a net loss.
 #
-# The same applies to `systemd.services.a` / `systemd.services.b`, and to
-# `boot.*`, `networking.*`, `hardware.*` at the top level of configuration.nix.
+# NOTE: the original objection to this rule - that collapsing breaks
+# `grep -rn "services.radarr"` - no longer applies. NixOS can trace an option
+# to its defining file directly, independent of source layout:
 #
-# Re-enable this if the house style ever changes to nested blocks — but then
-# update README §8 in the same commit, because the two are coupled.
+#   nix eval --impure --expr 'let f = builtins.getFlake "/etc/nixos"; in
+#     map (x: x.file) f.nixosConfigurations.huitecoya
+#       .options.services.radarr.enable.definitionsWithLocations'
+#   => [ ".../chill.nix" ]
+#
+# That is now documented in README section 8. The remaining exclusion rests
+# purely on comment locality.
 disabled = ["repeated_keys"]

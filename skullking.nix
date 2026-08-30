@@ -10,15 +10,16 @@ let
   py = pkgs.python313;
 in
 {
-  users.users.skullking = {
-    isSystemUser = true;
-    group = "skullking";
-    home = "/var/lib/skullking";
+  users = {
+    users.skullking = {
+      isSystemUser = true;
+      group = "skullking";
+      home = "/var/lib/skullking";
+    };
+
+    groups.skullking = { };
   };
-  users.groups.skullking = { };
-  systemd.tmpfiles.rules = [
-    "d /var/lib/skullking 0750 skullking skullking -"
-  ];
+  systemd.tmpfiles.rules = [ "d /var/lib/skullking 0750 skullking skullking -" ];
 
   services.mongodb.enable = true;
   # mongodb's nixpkgs package carries the SSPL license, flagged unfree by

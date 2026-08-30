@@ -23,26 +23,29 @@ in
   programs.nix-ld.enable = true;
 
   # ── chill-portal / chill-studio: foreign Go binaries via nix-ld ─────────
-  systemd.services.chill-portal = {
-    wantedBy = [ "multi-user.target" ];
-    after = [ "network.target" ];
-    serviceConfig = {
-      User = "root";
-      WorkingDirectory = "/opt/chill";
-      EnvironmentFile = "/opt/chill/chill-portal.env";
-      ExecStart = "/opt/chill/chill-portal";
-      Restart = "on-failure";
+  systemd = {
+    services.chill-portal = {
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" ];
+      serviceConfig = {
+        User = "root";
+        WorkingDirectory = "/opt/chill";
+        EnvironmentFile = "/opt/chill/chill-portal.env";
+        ExecStart = "/opt/chill/chill-portal";
+        Restart = "on-failure";
+      };
     };
-  };
-  systemd.services.chill-studio = {
-    wantedBy = [ "multi-user.target" ];
-    after = [ "network.target" ];
-    serviceConfig = {
-      User = "root";
-      WorkingDirectory = "/opt/chill";
-      EnvironmentFile = "/opt/chill/chill-studio.env";
-      ExecStart = "/opt/chill/chill-studio";
-      Restart = "on-failure";
+
+    services.chill-studio = {
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" ];
+      serviceConfig = {
+        User = "root";
+        WorkingDirectory = "/opt/chill";
+        EnvironmentFile = "/opt/chill/chill-studio.env";
+        ExecStart = "/opt/chill/chill-studio";
+        Restart = "on-failure";
+      };
     };
   };
 

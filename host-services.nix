@@ -10,8 +10,7 @@
 #   mnt-dionysus / mnt-dds-marketing - automounts for CTs that no longer exist
 #   winbind       - AD integration; samba here is standalone
 #   defunct       - unit had no ExecStart, was already broken
-{ pkgs, ... }:
-{
+{ pkgs, ... }: {
   # ── ddclient ──────────────────────────────────────────────────────────────
   # LOAD-BEARING. chill.watch is an UNPROXIED A record pointing at the home
   # WAN IP (201.102.231.189) — deliberately not through the CF tunnel, so
@@ -55,12 +54,15 @@
     };
   };
   # The share's user didn't exist on huitecoya (verified: `id chill` failed).
-  users.users.chill = {
-    isSystemUser = true;
-    group = "chill";
-    description = "Samba access to /chill";
+  users = {
+    users.chill = {
+      isSystemUser = true;
+      group = "chill";
+      description = "Samba access to /chill";
+    };
+
+    groups.chill = { };
   };
-  users.groups.chill = { };
 
   # ── disk health ───────────────────────────────────────────────────────────
   # 7 disks across 4 pools, one already-retired drive this year. Mails root,

@@ -14,8 +14,7 @@
 #   CT115         → DDSMarketing CI runner           → Incus
 #   CT101         → Win11 VM                         → Incus
 #   CT107         → discarded (Minecraft is on OCI)
-{ pkgs, lib, ... }:
-{
+{ pkgs, lib, ... }: {
   # ── the one genuine collapse: Immich (was CT100) ──────────────────────────
   # A single service with a clean nixpkgs module and its data already on the
   # `cloud` pool — the only pool here with real redundancy (a true mirror).
