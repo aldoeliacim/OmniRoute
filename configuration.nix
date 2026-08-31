@@ -345,6 +345,12 @@
     curl
     jq
     fastfetch
+
+    ffmpeg-full
+    mediainfo
+    mkvtoolnix-cli
+    python3
+    bc
   ];
 
   # fastfetch config. Placed under /etc/xdg (which is in XDG_CONFIG_DIRS by

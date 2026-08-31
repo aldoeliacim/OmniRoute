@@ -304,6 +304,28 @@ over-reports. A CVSS 9.8 line is a prompt to check whether that package is
 genuinely in the runtime closure (`nix why-depends /run/current-system <drv>`),
 not a confirmed exposure. Treat the number as a to-triage list.
 
+### Rule: missing tools get DECLARED, never worked around
+
+If something you need isn't on `PATH`, add it to `environment.systemPackages`
+in `configuration.nix` and rebuild. Do not hardcode a `/nix/store/...` path, do
+not borrow a binary from another package's closure, and do not write a script
+that resolves the tool at runtime.
+
+The failure that set this rule: a media-mux script found no `ffmpeg`, and the
+only one in the store was **`jellyfin-ffmpeg`** — a patched fork pinned to
+Jellyfin's needs, not a general-purpose ffmpeg. Borrowing it would have worked
+today and silently drifted the moment Jellyfin bumped its fork.
+
+```bash
+# add the package to environment.systemPackages, then:
+sudo nixos-rebuild switch --flake /etc/nixos#huitecoya
+command -v <tool>          # must resolve under /run/current-system/sw/bin
+```
+
+Currently declared for this reason: `ffmpeg-full`, `mediainfo`,
+`mkvtoolnix-cli`, `python3`, `bc` — each added after it actually blocked work,
+not speculatively.
+
 ### Linting
 
 ```bash
