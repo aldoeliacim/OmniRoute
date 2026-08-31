@@ -86,7 +86,43 @@ Until then it means:
 - **`cloud` holds the only copy of the 605 GB Micron disk image** and has no
   redundancy. ⚠️ If that image matters, mirror it off-box.
 - `scratch` is a *stripe* of three old laptop drives — any one failing loses all
-  of it. Treat as scratch, as named.
+of it. **This is deliberate: it is a run-to-failure pool.** The point is to use
+up whatever life those drives have left, so a death is an *expected outcome*,
+not an incident.
+
+Two of the three are already visibly dying, and that is fine:
+
+| Serial | Drive | Condition |
+|---|---|---|
+| `W62F3F9W` | ST500LM021 500 GB | **464 uncorrectable**, 8,614 realloc events |
+| `WDEYMX74` | ST1000LM035 1 TB | **624 reallocated sectors**, 44,359 h |
+| `82E6YNWGF` | Toshiba MK5075GSX 500 GB | healthy |
+
+**Nothing on `scratch` needs saving.** `/downloads` (1.24 TB) is qBittorrent's
+save path, and the pipeline moves finished downloads to Chill immediately — so
+it holds transient data by design. Anything lost is re-downloadable. The two
+`subvol-*` datasets are already mirrored to `cloud/backup-subvol-*`.
+
+**When a drive dies, do not attempt recovery — rebuild the pool:**
+
+```bash
+# 1. identify the dead disk BY SERIAL (sdX renumbers across boots)
+smartctl -i /dev/sdX | grep -E "Device Model|Serial"
+# 2. power off, physically pull it, boot back up
+# 3. recreate from the survivors
+zpool destroy scratch
+zpool create -o ashift=12 scratch /dev/disk/by-id/<surviving> /dev/disk/by-id/<surviving>
+zfs create scratch/downloads
+zfs set mountpoint=/downloads scratch/downloads
+chown 956:956 /downloads/qbt        # uid 956 = qbittorrent
+```
+
+> ⚠️ **Do NOT press the spare 2 TB `ST2000VX007` (`WFM4AGCM`) into service here.**
+> It is a SkyHawk surveillance-class drive held for the planned huitecoya site
+> camera build — not a scratch spare. Let scratch shrink as its disks die.
+
+The `Chill stack health monitor` cron already detects a non-`ONLINE` scratch and
+now emits this runbook inline with the alert.
 
 ⚠️ **`chill` is at 88%**, past ZFS's ~80% performance cliff. It'll get slow before
 it gets full.
