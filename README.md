@@ -69,8 +69,18 @@ cloud     1× 12TB HUH721212ALE601    single      /cloud  (images/backups)
 scratch   3× laptop HDDs             stripe      /scratch (throwaway)
 ```
 
-**Only `rpool` is redundant.** That's a deliberate cost trade, not an oversight —
-but it means:
+**Only `rpool` is redundant.** Confirmed 2026-08-30: `chill` was created
+single-disk on 2025-11-28 (`zpool create ... /dev/disk/by-id/ata-ST28000NM000C-3WM103_ZXA0E9E8`)
+and has **never** had a mirror attached — `zpool history` shows no `attach`, ever.
+There is no missing or failed second drive; the second 28 TB was never purchased.
+
+> 📌 **TO BUY: a second ST28000NM000C (or equivalent 28 TB).** Once installed:
+> `zpool attach chill ata-ST28000NM000C-3WM103_ZXA0E9E8 <new-disk-by-id>`
+> That converts the single vdev to a mirror and resilvers 22.6 TB in place, no
+> downtime, no data movement. 32 SATA ports exist and only 6 are populated, so
+> there is a free port and a free bay waiting.
+
+Until then it means:
 
 - `chill` (22.6 TB of media) dies with one disk. Re-downloadable, so acceptable.
 - **`cloud` holds the only copy of the 605 GB Micron disk image** and has no
