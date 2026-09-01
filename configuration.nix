@@ -349,8 +349,10 @@
     ffmpeg-full
     mediainfo
     mkvtoolnix-cli
-    python3
     bc
+    openssl
+    yt-dlp
+    (python3.withPackages (ps: with ps; [ numpy ]))
   ];
 
   # fastfetch config. Placed under /etc/xdg (which is in XDG_CONFIG_DIRS by
