@@ -1,5 +1,19 @@
 # huitecoya — host configuration.
-{ pkgs, ... }: {
+{ pkgs, lib, ... }: {
+  # ── unfree allowlist ────────────────────────────────────────────────────────
+  # allowUnfreePredicate is a SINGLE host-wide function, so every unfree
+  # exception on this machine must be listed here — defining it in two modules
+  # is a config conflict. Scoped by name (not a blanket allowUnfree):
+  #   mongodb              — SSPL, needed by skullking.nix
+  #   xone-dongle-firmware — extracted MS Xbox dongle firmware, needed by the
+  #                          hardware.xone controller driver in chill-extra.nix
+  nixpkgs.config.allowUnfreePredicate =
+    pkg:
+    builtins.elem (lib.getName pkg) [
+      "mongodb"
+      "xone-dongle-firmware"
+    ];
+
   # ── boot ──────────────────────────────────────────────────────────────────
   # Kernel 6.18 — the newest kernel ZFS 2.4.3 actually builds against.
   #
@@ -339,12 +353,22 @@
     nvme-cli
     ipmitool
     pciutils
+    dmidecode
     usbutils
     ethtool
     rsync
     curl
     jq
     fastfetch
+
+    # llama.cpp build toolchain (Qwen3.8-Flash-Next local inference).
+    # nixpkgs' llama-cpp is pinned to b10408 (2026-08-13), which PREDATES
+    # qwen3.8-flash-next support (model released 2026-08-26, qwen4exp fixes
+    # still landing). We build from source instead; these are the deps.
+    gcc
+    cmake
+    ninja
+    git
 
     ffmpeg-full
     mediainfo

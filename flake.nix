@@ -7,12 +7,6 @@
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Pinned pre-removal nixpkgs tree for es-de + freeimage. Vendoring only
-    # the two .nix recipes failed: they need their CONTEMPORARY deps
-    # (libtiff.dev_private private headers, OpenEXR2 half.h layout) which
-    # current nixpkgs no longer provides. Pull the whole pinned tree instead;
-    # the closure is isolated to the es-de package, nothing else uses it.
-    nixpkgs-esde.url = "github:NixOS/nixpkgs/f7d573e6ce44e78ce164777b4328427e3577588c";
     # sops-nix intentionally NOT included yet. It was here to feed a Nextcloud
     # admin password — but the audit showed CT100 runs Immich, not Nextcloud,
     # and nothing in this config currently needs a secret. Add it back the day
@@ -21,12 +15,7 @@
   };
 
   outputs =
-    {
-      nixpkgs,
-      disko,
-      nixpkgs-esde,
-      ...
-    }:
+    { nixpkgs, disko, ... }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
@@ -80,7 +69,6 @@
 
       nixosConfigurations.huitecoya = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
-        specialArgs = { inherit nixpkgs-esde; };
         modules = [
           disko.nixosModules.disko
           ./disko.nix

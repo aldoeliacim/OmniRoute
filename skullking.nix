@@ -2,7 +2,7 @@
 # Proxmox HOST rootfs (not in any CT), which is why it was missed until the
 # ingress sweep caught its vhost proxying to a dead :8000. FastAPI +
 # mongodb + redis, all native/nixpkgs — no foreign binaries needed here.
-{ pkgs, lib, ... }:
+{ pkgs, ... }:
 let
   # Source venv was python3.13 (verified: .venv/lib/python3.13/site-packages
   # on the old host) — pyyaml_ft==8.0.0 in the freeze requires >=3.13 and
@@ -22,10 +22,9 @@ in
   systemd.tmpfiles.rules = [ "d /var/lib/skullking 0750 skullking skullking -" ];
 
   services.mongodb.enable = true;
-  # mongodb's nixpkgs package carries the SSPL license, flagged unfree by
-  # default. Scoped predicate (not a blanket allowUnfree) — only this
-  # package gets the exception, everything else stays gated normally.
-  nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "mongodb" ];
+  # mongodb carries the SSPL license (unfree). The host-global unfree predicate
+  # that permits it lives in configuration.nix — allowUnfreePredicate is a
+  # single host-wide function, so it can only be defined in one place.
   services.redis.servers.skullking = {
     enable = true;
     port = 6379;
