@@ -39,6 +39,21 @@ let
       hash = "sha256-do38JyjNFkeDxu2p3uv89CdM22ZfacyF7InR5fkgHdw=";
     };
   };
+
+  # ES-DE launch wrapper for Xenia. TWO problems it solves, both verified:
+  #  1. ES-DE 3.4.1 can't resolve a bare `xenia-canary` from a <command> (it
+  #     needs a find-rule variable or an absolute path) → "emulator not found".
+  #  2. Xenia is itself a bwrap-wrapped AppImage launched *inside* ES-DE's own
+  #     bwrap sandbox, and ES-DE's child env has NO DISPLAY set — so Xenia dies
+  #     with "Failed to initialize GTK+". Xenia needs the Xwayland X socket
+  #     (DISPLAY=:0 under cage), not the bare Wayland socket. This wrapper forces
+  #     DISPLAY/XDG_RUNTIME_DIR and execs the real binary by absolute path.
+  #     Verified: with the wrapper, Xenia boots WALL-E even under `env -i`.
+  xenia-launch = pkgs.writeShellScriptBin "xenia-launch" ''
+    export DISPLAY="''${DISPLAY:-:0}"
+    export XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/1000}"
+    exec ${xenia-canary}/bin/xenia-canary "$@"
+  '';
 in
 {
   # ── controller: Xbox Wireless Adapter dongle (045e:02fe) ────────────────
@@ -74,6 +89,7 @@ in
     cage
     es-de
     xenia-canary
+    xenia-launch
     retroarch
     dolphin-emu
     pcsx2
