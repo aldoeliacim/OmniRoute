@@ -27,32 +27,71 @@ let
     };
   };
 
-  # Xenia Canary (Xbox 360) as its native Linux AppImage, same FHS wrap. Puts a
-  # stable `xenia_canary` on PATH so ES-DE's xbox360 custom_systems entry calls
-  # it by name — no volatile /nix/store path baked into the user's home config.
-  xenia-canary = pkgs.appimageTools.wrapType2 {
+  # Xenia Canary (Xbox 360). Uses the OFFICIAL upstream tarball build 02d2cb5,
+  # NOT the older 4d8b3d6 AppImage: only 02d2cb5+ exposes the `user_language` /
+  # `user_country` cvars needed to run games in Spanish. That release ships a
+  # bare dynamically-linked ELF (no AppImage), so autoPatchelfHook rewrites its
+  # interpreter + RPATH against the nix store, and a makeWrapper shim puts the
+  # Vulkan loader on LD_LIBRARY_PATH (Xenia dlopens libvulkan.so.1 at runtime;
+  # without this it dies "Failed to load libvulkan.so.1"). Verified: boots
+  # WALL-E (USA, En/Fr/Es) via Vulkan on the Arc B580 at 4K.
+  xenia-canary = pkgs.stdenv.mkDerivation {
     pname = "xenia-canary";
-    version = "4d8b3d6";
+    version = "02d2cb5";
     src = pkgs.fetchurl {
-      url = "https://github.com/xenia-canary/xenia-canary/releases/download/4d8b3d6/xenia_canary_linux.AppImage";
-      name = "xenia_canary_linux.AppImage";
-      hash = "sha256-do38JyjNFkeDxu2p3uv89CdM22ZfacyF7InR5fkgHdw=";
+      url = "https://github.com/xenia-canary/xenia-canary-releases/releases/download/02d2cb5/xenia_canary_linux.tar_.xz";
+      hash = "sha256-WsO801Qw3EBsx5y0A9wyY0FRSl48GeEYo3OG3Eb05sE=";
     };
+    nativeBuildInputs = with pkgs; [
+      autoPatchelfHook
+      xz
+      makeWrapper
+    ];
+    buildInputs = with pkgs; [
+      stdenv.cc.cc.lib
+      lz4
+      zlib
+      libpng
+      SDL2
+      vulkan-loader
+      xorg.libX11
+      xorg.libXext
+      xorg.libxcb
+      gtk3
+      glib
+      gdk-pixbuf
+      cairo
+      pango
+      libgpg-error
+      openssl
+    ];
+    sourceRoot = ".";
+    unpackPhase = ''
+      runHook preUnpack
+      tar -xf $src
+      runHook postUnpack
+    '';
+    installPhase = ''
+      mkdir -p $out/bin $out/share/xenia
+      cp -r build/bin/Linux/Release/* $out/share/xenia/
+      makeWrapper $out/share/xenia/xenia_canary $out/bin/xenia_canary \
+        --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader ]}
+    '';
   };
 
-  # ES-DE launch wrapper for Xenia. TWO problems it solves, both verified:
-  #  1. ES-DE 3.4.1 can't resolve a bare `xenia-canary` from a <command> (it
+  # ES-DE launch wrapper for Xenia. THREE problems it solves, all verified:
+  #  1. ES-DE 3.4.1 can't resolve a bare `xenia_canary` from a <command> (it
   #     needs a find-rule variable or an absolute path) → "emulator not found".
-  #  2. Xenia is itself a bwrap-wrapped AppImage launched *inside* ES-DE's own
-  #     bwrap sandbox, and ES-DE's child env has NO DISPLAY set — so Xenia dies
-  #     with "Failed to initialize GTK+". Xenia needs the Xwayland X socket
-  #     (DISPLAY=:0 under cage), not the bare Wayland socket. This wrapper forces
-  #     DISPLAY/XDG_RUNTIME_DIR and execs the real binary by absolute path.
-  #     Verified: with the wrapper, Xenia boots WALL-E even under `env -i`.
+  #  2. ES-DE's child env has NO DISPLAY set, so Xenia dies with "Failed to
+  #     initialize GTK+". Xenia needs the Xwayland X socket (DISPLAY=:0 under
+  #     cage), not the bare Wayland socket. This wrapper forces DISPLAY.
+  #  3. Forces the guest console language to Spanish (5) / country Mexico (108)
+  #     so multi-language discs (e.g. WALL-E USA En/Fr/Es) run in español latino
+  #     regardless of the mutable per-user home config.
   xenia-launch = pkgs.writeShellScriptBin "xenia-launch" ''
     export DISPLAY="''${DISPLAY:-:0}"
     export XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/1000}"
-    exec ${xenia-canary}/bin/xenia-canary "$@"
+    exec ${xenia-canary}/bin/xenia_canary --user_language=5 --user_country=108 "$@"
   '';
 in
 {
