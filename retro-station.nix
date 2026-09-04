@@ -26,18 +26,6 @@ let
       hash = "sha256-PGGkTXONVRY9qljt5wcgtCWg32JGDATcI908pYZyNYE=";
     };
   };
-
-  # ES-DE launch wrapper for Xenia. The official nixpkgs `xenia-canary` package
-  # is used directly (it builds from source and bundles the Vulkan loader); this
-  # wrapper only bridges the one thing ES-DE gets wrong: its child env has NO
-  # DISPLAY set, so Xenia would die with "Failed to initialize GTK+". Xenia needs
-  # the Xwayland X socket (DISPLAY=:0 under cage), not the bare Wayland socket.
-  # Language is selected from WALL-E's own in-game menu, so no language flags here.
-  xenia-launch = pkgs.writeShellScriptBin "xenia-launch" ''
-    export DISPLAY="''${DISPLAY:-:0}"
-    export XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/1000}"
-    exec ${pkgs.xenia-canary}/bin/xenia_canary "$@"
-  '';
 in
 {
   # ── controller: Xbox Wireless Adapter dongle (045e:02fe) ────────────────
@@ -73,7 +61,6 @@ in
     cage
     es-de
     xenia-canary
-    xenia-launch
     retroarch
     dolphin-emu
     pcsx2
@@ -99,11 +86,16 @@ in
     # retro-station.sh calls bare tool names (id, mkdir, chmod, readlink) and
     # cage/es-de; PAMName's login shell used to supply PATH. Provide them
     # explicitly via `path` (prepends to the unit PATH, no conflict with the
-    # NixOS-managed default the way `environment.PATH=` would).
+    # NixOS-managed default the way `environment.PATH=` would). xenia-canary is
+    # here so ES-DE's built-in %EMULATOR_XENIA% find-rule (which searches the
+    # systempath for `xenia_canary`) resolves it — ES-DE does NOT run arbitrary
+    # PATH commands, only find-rule/absolute-path emulators, so a bare launcher
+    # name in es_systems.xml gives "emulator not found".
     path = with pkgs; [
       coreutils
       cage
       es-de
+      xenia-canary
     ];
     serviceConfig = {
       User = "aldo";
@@ -123,6 +115,10 @@ in
       XDG_RUNTIME_DIR = "/run/user/1000";
       SDL_AUDIODRIVER = "pipewire";
       SDL_JOYSTICK_DISABLE_UDEV = "1";
+      # cage starts Xwayland at :0; export it so emulators ES-DE launches (Xenia
+      # needs GTK/X, not the bare Wayland socket) inherit a working DISPLAY.
+      # Without it Xenia dies "Failed to initialize GTK+".
+      DISPLAY = ":0";
       # No LD_LIBRARY_PATH SDL3 injection: ES-DE 3.4.1 ships its own SDL inside
       # the AppImage's FHS env, so the pinned-SDL3 hack the 3.2.0 build needed
       # is gone. Verified rendering at 4K under cage on the B580 without it.
