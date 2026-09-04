@@ -80,6 +80,7 @@
           ./ingress.nix
           ./observ.nix
           ./hal-compute.nix
+          ./qwen-inference.nix
           ./hal-voice.nix
           ./skullking.nix
           ./chill-stats.nix
