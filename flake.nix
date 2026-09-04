@@ -76,6 +76,7 @@
           ./chill.nix
           ./chill-custom.nix
           ./chill-extra.nix
+          ./retro-station.nix
           ./ingress.nix
           ./observ.nix
           ./hal-compute.nix

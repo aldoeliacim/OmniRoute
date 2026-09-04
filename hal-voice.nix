@@ -1,4 +1,7 @@
-# f5-arc + gsv-arc — HAL's Arc-GPU voice stack. Native venvs, not nix-ld.
+# f5-arc + gsv-arc + whisper-arc — HAL's Arc-GPU voice/STT stack. Native venvs,
+# not nix-ld. whisper-arc (STT) was moved here from chill-extra.nix: it is a
+# HAL-voice service, not part of the Chill media stack, and belongs with its
+# f5/gsv siblings.
 #
 # WHY NOT nixpkgs.python3Packages.torch: nixpkgs' torch has no Intel XPU
 # build variant (CUDA/ROCm/CPU only). PyTorch itself ships XPU wheels only
@@ -173,6 +176,18 @@ in
         "video"
         "render"
       ];
+    };
+  };
+
+  # ── whisper-arc: STT server (whisper.cpp). Moved here from chill-extra.nix ─
+  # A C++ binary (may run under nix-ld), unlike f5/gsv which are python venvs.
+  # Not GPU-gated the way f5-arc is — it just serves the large-v3-turbo model on
+  # 127.0.0.1:8081. This is HAL-voice infrastructure, deliberately NOT Chill.
+  systemd.services.whisper-arc = {
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      ExecStart = "${pkgs.whisper-cpp}/bin/whisper-server -m /opt/whisper.cpp/models/ggml-large-v3-turbo-q8_0.bin --host 127.0.0.1 --port 8081";
+      Restart = "on-failure";
     };
   };
 }

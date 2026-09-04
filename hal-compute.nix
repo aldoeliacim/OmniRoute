@@ -1,7 +1,7 @@
 # hal-compute (was CT105) — HAL TV brain + its own whisper (small model, low
 # latency for the living-room assistant button) + Firecrawl scraping stack.
 #
-# whisper-tv vs whisper-arc: DELIBERATELY separate. whisper-arc (chill-extra.nix)
+# whisper-tv vs whisper-arc: DELIBERATELY separate. whisper-arc (hal-voice.nix)
 # serves Chill/voice-clone work on the LARGE model, tuned for accuracy. This
 # one serves the TV assistant button on the SMALL model, tuned for latency —
 # same port (8081) in the old topology because they lived on different boxes;

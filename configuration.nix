@@ -6,7 +6,7 @@
   # is a config conflict. Scoped by name (not a blanket allowUnfree):
   #   mongodb              — SSPL, needed by skullking.nix
   #   xone-dongle-firmware — extracted MS Xbox dongle firmware, needed by the
-  #                          hardware.xone controller driver in chill-extra.nix
+  #                          hardware.xone controller driver in retro-station.nix
   nixpkgs.config.allowUnfreePredicate =
     pkg:
     builtins.elem (lib.getName pkg) [
