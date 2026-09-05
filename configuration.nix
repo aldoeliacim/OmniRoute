@@ -378,6 +378,7 @@
     yt-dlp
     (python3.withPackages (ps: with ps; [ numpy ]))
     codex
+    sqlite
   ];
 
   # fastfetch config. Placed under /etc/xdg (which is in XDG_CONFIG_DIRS by
