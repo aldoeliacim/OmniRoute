@@ -173,7 +173,7 @@ understand one subsystem.
 |---|---|
 | `configuration.nix` | base: users, SSH, ZFS, firewall, tailscale, hostname, `sync-esp` |
 | `disko.nix` | **declarative partitioning** — the disk layout above, as code |
-| `chill.nix` | the *arr stack: jellyfin, radarr, sonarr, prowlarr, bazarr, qbittorrent, seerr, unpackerr, flaresolverr |
+| `chill.nix` | the *arr stack: jellyfin, radarr, sonarr, prowlarr, bazarr, qbittorrent, seerr, unpackerr, flaresolverr, recyclarr; the three Chill maintenance timers (downloads-gc, livetv-mx, latino-gate) |
 | `chill-custom.nix` | your own Chill services: portal, studio, payments, io-gate, seerr-webhook |
 | `chill-extra.nix` | jfa-go, whisper-arc, retro-station, pipewire/seatd |
 | `chill-stats.nix` | chill-stats |
@@ -193,6 +193,41 @@ understand one subsystem.
 `es-de` (retro-station), which current nixpkgs removed over freeimage CVEs.
 Vendoring just the recipe failed — it needed contemporary private headers — so the
 whole tree is pinned, isolated to that one package.
+
+---
+
+### What the CT102 port did NOT carry — and how to check for more
+
+The port copied `/var/lib/<service>` state directories. That is exactly the
+scope of what came across. Anything a service kept **outside** its state dir was
+dropped, and nothing told you. Found and fixed 2026-09-05:
+
+| Lost | Why the port missed it | Symptom |
+|---|---|---|
+| Jellyfin profile pictures | files copied, but the DB stored their **absolute** path `/etc/jellyfin/users/...` (Arch layout); NixOS uses `/var/lib/jellyfin/config` | every avatar 404, journal full of `Could not find file '/etc/jellyfin/...'` |
+| `recyclarr` | its timer was a hand-written unit in `/etc/systemd`, not a package | Radarr custom-format scores drifted, unsynced for 12 days |
+| `chill-downloads-gc` timer | same — script under `/opt/chill` came across, the schedule didn't | `/downloads` climbing toward the 100% incident of 2026-08-22 |
+| `chill-livetv-mx` timer | same | EPG frozen at 2026-08-23 |
+| `chill-latino-gate` timer | same | the Claude Code cron that *drains* its spool reported "nothing new" for 12 days because nothing was *filling* it |
+
+The old rootfs is still available for exactly this kind of audit:
+
+```sh
+# CT102 (dionysus) root disk, byte-for-byte, read-only
+sudo mount -o ro,loop \
+  /cloud/pve-migration-backup/images/102/vm-102-disk-0/disk.raw /mnt/dionysus
+
+# what was ENABLED there that has no unit here?
+ls /mnt/dionysus/etc/systemd/system/*.wants/
+# what did /usr/local/bin and /opt hold?
+ls /mnt/dionysus/usr/local/bin /mnt/dionysus/opt
+
+sudo umount /mnt/dionysus
+```
+
+Row counts in the service databases (users, requests, indexers, watched state)
+were verified equal or higher on huitecoya — the *data* migrated; it was the
+*schedules* and *absolute paths* that did not.
 
 ---
 

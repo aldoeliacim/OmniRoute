@@ -29,6 +29,101 @@
     openFirewall = true;
   };
 
+  # Three timers that lived in /etc/systemd on dionysus and so were dropped by
+  # the port. Their scripts under /opt/chill came across; the schedules did
+  # not. Each one has a concrete consequence when it stops:
+  #   downloads-gc  - /downloads hit 100% on 2026-08-22 and every download
+  #                   failed silently. Evicts already-imported torrents.
+  #   livetv-mx     - refreshes the MX EPG + stream failover; without it the
+  #                   guide froze at 2026-08-23.
+  #   latino-gate   - scans new imports for a Spanish track and writes a
+  #                   spool. The Claude Code cron "Guardia audio latino" only
+  #                   DRAINS that spool, so with no scanner it reported
+  #                   "nothing new" for 12 days.
+  systemd.services = {
+    unpackerr = {
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" ];
+      serviceConfig = {
+        ExecStart = "${pkgs.unpackerr}/bin/unpackerr -c /etc/unpackerr/unpackerr.conf";
+        Restart = "on-failure";
+      };
+    };
+    chill-downloads-gc = {
+      description = "Chill /downloads garbage collector (evict already-imported torrents)";
+      after = [ "qbittorrent.service" ];
+      path = [ pkgs.findutils ];
+      serviceConfig = {
+        Type = "oneshot";
+        Nice = 10;
+        ExecStart = "${pkgs.python3}/bin/python3 /opt/chill/downloads-gc/chill_downloads_gc.py --apply";
+      };
+    };
+    chill-livetv-mx = {
+      description = "Chill - refresca Live TV MX (EPG + failover de streams)";
+      after = [
+        "network-online.target"
+        "jellyfin.service"
+      ];
+      wants = [ "network-online.target" ];
+      path = [
+        pkgs.ffmpeg-full
+        pkgs.findutils
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        Nice = 10;
+        TimeoutStartSec = 900;
+        WorkingDirectory = "/opt/chill/livetv";
+        ExecStart = "${pkgs.python3}/bin/python3 /opt/chill/livetv/chill_livetv_mx.py";
+      };
+    };
+    chill-latino-gate = {
+      description = "Chill - guardia de audio latino (avisa si entro contenido sin pista en espanol)";
+      after = [
+        "network-online.target"
+        "sonarr.service"
+        "radarr.service"
+      ];
+      wants = [ "network-online.target" ];
+      path = [
+        pkgs.ffmpeg-full
+        pkgs.findutils
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        Nice = 15;
+        IOSchedulingClass = "idle";
+        TimeoutStartSec = 3600;
+        StateDirectory = "chill-latino-gate";
+        ExecStart = "${pkgs.python3}/bin/python3 /opt/chill/latino-gate/chill_latino_gate.py --spool /var/lib/chill-latino-gate/spool.txt";
+      };
+    };
+  };
+  systemd.timers = {
+    chill-downloads-gc = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "hourly";
+        Persistent = true;
+      };
+    };
+    chill-livetv-mx = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "*-*-* 05:40:00";
+        Persistent = true;
+      };
+    };
+    chill-latino-gate = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "*-*-* 06:20:00";
+        Persistent = true;
+      };
+    };
+  };
+
   # recyclarr: dropped in the CT102 port (its timer lived in /etc/systemd on
   # dionysus, not in a package). Same config as before — only safe negative
   # scores on the Chill profile so nothing penalises Latino x265 releases.
@@ -94,14 +189,6 @@
   services.flaresolverr = {
     enable = true;
     port = 8191;
-  };
-  systemd.services.unpackerr = {
-    wantedBy = [ "multi-user.target" ];
-    after = [ "network.target" ];
-    serviceConfig = {
-      ExecStart = "${pkgs.unpackerr}/bin/unpackerr -c /etc/unpackerr/unpackerr.conf";
-      Restart = "on-failure";
-    };
   };
 
   # Media group: every service that reads/writes /chill needs group access
