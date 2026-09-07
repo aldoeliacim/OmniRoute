@@ -1,2 +1,6 @@
 .backups/
 result
+
+# editor/rebuild backups: keep them on disk, never in git
+*.bak
+*.bak-*
