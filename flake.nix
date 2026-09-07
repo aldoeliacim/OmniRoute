@@ -15,31 +15,56 @@
   };
 
   outputs =
-    { nixpkgs, disko, ... }:
+    {
+      self,
+      nixpkgs,
+      disko,
+      ...
+    }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
     in
     {
-      # `nixos-rebuild` runs `nix flake check` implicitly, so these gate every
-      # rebuild - no CI, no git hook, nothing to remember or install. A check
-      # that only runs when someone thinks to run it is not a gate.
+      # Checks are explicit dependencies of the system closure below, not
+      # merely flake outputs: nixos-rebuild by itself does NOT run flake check.
+      # A normal build/switch cannot bypass these gates.
       #
       # Each is a derivation that builds iff the tool exits 0. Deliberately NOT
       # combined into one script: a failure names the tool that failed.
       checks.${system} = {
+        chill-automation =
+          pkgs.runCommand "check-chill-automation"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.bash
+                pkgs.ffmpeg
+                pkgs.shellcheck
+              ];
+            }
+            ''
+              cp -r ${./chill-automation} automation
+              chmod -R u+w automation
+              # The flake source contains tracked payloads, including nested ones.
+              find automation -type f -name '*.sh' -print0 | xargs -0 -r shellcheck
+              shellcheck ${./check-gate-test.sh}
+              export PYTHONDONTWRITEBYTECODE=1
+              python3 -W error::ResourceWarning -m unittest discover -s automation/contracts -v
+              python3 -W error::ResourceWarning -m unittest discover -s automation/gc -v
+              python3 -W error::ResourceWarning -m unittest discover -s automation/io -v
+              bash automation/monitor/tests/run.sh
+              python3 automation/monitor/payloads/chill_latino_gate.py --self-test
+              touch "$out"
+            '';
         # Official RFC 166 formatter. --check exits non-zero on drift.
         format = pkgs.runCommand "check-nixfmt" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
-          # cd first, then let the SHELL expand the glob. Writing
-          # `nixfmt --check ${./.}/*.nix` passes the asterisk through as a
-          # literal path (Nix interpolates, the shell never globs), so nixfmt
-          # checks nothing and exits 0 - the check passes for ANY input.
+          # A Git flake supplies tracked source only. Recurse into nested modules
+          # (including arr) and hidden Nix files; NUL delimiters preserve spaces.
           cd ${./.}
-          # --strict: stricter line-breaking mode.
-          # --verify: nixfmt sanity-checks its own output, so a formatter bug
-          #           that changed meaning fails here instead of silently
-          #           landing in the config.
-          nixfmt --check --strict --verify *.nix
+          # --verify checks that formatting preserves meaning; --strict selects
+          # stricter line breaking. xargs propagates any formatter failure.
+          find . -type f -name '*.nix' -print0 | xargs -0 -r nixfmt --check --strict --verify
           touch $out
         '';
 
@@ -64,16 +89,33 @@
         '';
       };
 
-      # `nix fmt` formats the whole repo with the official formatter.
-      formatter.${system} = pkgs.nixfmt;
+      # No arguments: format tracked Nix files recursively, not untracked backups.
+      # Explicit arguments are forwarded to the same pinned formatter.
+      formatter.${system} = pkgs.writeShellApplication {
+        name = "format-tracked-nix";
+        runtimeInputs = [
+          pkgs.git
+          pkgs.findutils
+          pkgs.nixfmt
+        ];
+        text = ''
+          if (( $# > 0 )); then
+            exec nixfmt --strict --verify "$@"
+          fi
+          cd "$(git rev-parse --show-toplevel)"
+          git ls-files -z -- '*.nix' | xargs -0 -r nixfmt --strict --verify
+        '';
+      };
 
       nixosConfigurations.huitecoya = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         modules = [
+          { system.extraDependencies = builtins.attrValues self.checks.${system}; }
           disko.nixosModules.disko
           ./disko.nix
           ./configuration.nix
           ./chill.nix
+          ./chill-automation/arr
           ./chill-custom.nix
           ./chill-extra.nix
           ./retro-station.nix
@@ -82,6 +124,7 @@
           ./hal-compute.nix
           ./qwen-inference.nix
           ./hal-voice.nix
+          ./hal-realtime.nix
           ./skullking.nix
           ./chill-stats.nix
           ./quetzalogic-backend.nix
