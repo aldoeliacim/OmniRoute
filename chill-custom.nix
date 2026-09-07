@@ -66,31 +66,51 @@ in
     };
   };
 
-  # ── chill-io-gate: plain python script ──────────────────────────────────
-  systemd.services.chill-io-gate = {
-    wantedBy = [ "multi-user.target" ];
-    after = [ "network.target" ];
-    serviceConfig = {
-      ExecStart = "${pkgs.python3}/bin/python3 /usr/local/bin/chill_io_gate.py";
-      Restart = "on-failure";
-    };
-    # Script shells out to sqlite3 against jellyfin's DB (read in source).
-    path = [ pkgs.sqlite ];
+  # Explicit batch boundary, not an executable-name match across all services.
+  systemd.slices.chill-batch.sliceConfig = {
+    CPUWeight = 10;
+    IOWeight = 10;
   };
-
-  # ── seerr-webhook: node relay ───────────────────────────────────────────
-  systemd.services.seerr-webhook = {
+  environment.systemPackages = [
+    (pkgs.writeShellScriptBin "chill-batch" ''
+      set -euo pipefail
+      if [ "$EUID" -ne 0 ] || [ "$#" -eq 0 ]; then
+        printf 'Usage: sudo chill-batch COMMAND [ARGS...]\n' >&2
+        exit 2
+      fi
+      exec ${pkgs.systemd}/bin/systemd-run --quiet --collect --wait --pipe \
+        --slice=chill-batch.slice --property=UMask=0002 \
+        --property=Nice=10 --property=IOSchedulingClass=idle "$@"
+    '')
+  ];
+  systemd.services.chill-io-gate = {
     wantedBy = [ "multi-user.target" ];
     after = [
       "network.target"
-      "seerr.service"
+      "jellyfin.service"
+      "qbittorrent.service"
     ];
     serviceConfig = {
-      WorkingDirectory = "/opt/hal/seerr-webhook";
-      ExecStart = "${pkgs.nodejs}/bin/node /opt/hal/seerr-webhook/webhook.js";
+      StateDirectory = "chill-io-gate";
+      StateDirectoryMode = "0700";
+      UMask = "0077";
+      LoadCredential = "jellyfin-key:/etc/chill-secrets/jellyfin-key";
+      ExecStart = "${pkgs.python3}/bin/python3 ${./chill-automation/io}/chill_io_gate.py --jellyfin-key-file %d/jellyfin-key --batch-cgroup /chill.slice/chill-batch.slice --apply";
+      ExecStopPost = "${pkgs.python3}/bin/python3 ${./chill-automation/io}/chill_io_gate.py --jellyfin-key-file %d/jellyfin-key --batch-cgroup /chill.slice/chill-batch.slice --apply --cleanup";
       Restart = "on-failure";
+      RestartSec = 5;
+      TimeoutStopSec = 180;
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectControlGroups = true;
+      RestrictSUIDSGID = true;
     };
   };
+  # Seerr's native Telegram integration replaces the unauthenticated,
+  # non-delivering node relay. Its old unit is intentionally removed.
 
   # ── hal-kevin-monitor ───────────────────────────────────────────────────
   systemd.services.hal-kevin-monitor = {

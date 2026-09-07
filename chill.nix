@@ -2,7 +2,7 @@
 # State restored from the CT102 image; media on /chill, downloads on
 # /downloads — same paths the container used via mp0/mp1, so every DB's
 # absolute paths keep working unchanged.
-{ pkgs, ... }: {
+{ pkgs, lib, ... }: {
   # ── media core (all nixpkgs modules) ─────────────────────────────────────
   services.jellyfin = {
     enable = true;
@@ -25,6 +25,13 @@
     # jellyseerr module name. State dir /var/lib/jellyseerr — CT102's
     # /var/lib/seerr is restored there.
     enable = true;
+    # Exact-match patch + real handler regressions fail the build on source drift.
+    package = pkgs.seerr.overrideAttrs (old: {
+      postInstall = (old.postInstall or "") + ''
+        ${pkgs.python3}/bin/python3 ${./chill-automation/contracts/patch_seerr_routes.py} "$out/share/dist/routes/settings/index.js"
+        SEERR_ROUTES_SOURCE="$out/share/dist/routes/settings/index.js" ${pkgs.nodejs}/bin/node --test ${./chill-automation/contracts/test_seerr_routes.cjs}
+      '';
+    });
     port = 5055;
     openFirewall = true;
   };
@@ -41,6 +48,15 @@
   #                   DRAINS that spool, so with no scanner it reported
   #                   "nothing new" for 12 days.
   systemd.services = {
+    radarr.serviceConfig.UMask = lib.mkForce "0002";
+    sonarr.serviceConfig.UMask = lib.mkForce "0002";
+    bazarr.serviceConfig.UMask = lib.mkForce "0002";
+    qbittorrent.serviceConfig = {
+      UMask = lib.mkForce "0002";
+      # serverConfig overwrites the whole profile, including credentials. Merge
+      # only owned safety/staging fields before startup instead.
+      ExecStartPre = "${pkgs.python3}/bin/python3 ${./chill-automation/contracts/qbt_policy.py} /var/lib/qbittorrent/qBittorrent/config/qBittorrent.conf";
+    };
     unpackerr = {
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
@@ -56,7 +72,16 @@
       serviceConfig = {
         Type = "oneshot";
         Nice = 10;
-        ExecStart = "${pkgs.python3}/bin/python3 /opt/chill/downloads-gc/chill_downloads_gc.py --apply";
+        StateDirectory = "chill-downloads-gc";
+        StateDirectoryMode = "0700";
+        UMask = "0077";
+        TimeoutStartSec = 1800;
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        # Planning remains automatic. Destructive execution needs exclusive
+        # writers; qBt offers no conditional-delete transaction (see runbook).
+        ExecStart = "${pkgs.python3}/bin/python3 ${./chill-automation/gc}/chill_downloads_gc.py";
       };
     };
     chill-livetv-mx = {
@@ -96,10 +121,28 @@
         IOSchedulingClass = "idle";
         TimeoutStartSec = 3600;
         StateDirectory = "chill-latino-gate";
-        ExecStart = "${pkgs.python3}/bin/python3 /opt/chill/latino-gate/chill_latino_gate.py --spool /var/lib/chill-latino-gate/spool.txt";
+        StateDirectoryMode = "0700";
+        UMask = "0077";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        ExecStart = "${pkgs.python3}/bin/python3 ${./chill-automation/monitor}/payloads/chill_latino_gate.py scan --max-files 400 --spool /var/lib/chill-latino-gate/spool.txt";
       };
     };
   };
+  systemd.tmpfiles.rules = [
+    # Restored staging directories can retain unmapped container IDs. Repair
+    # only these two directories; setgid shares new downloads with the arrs.
+    "d /downloads/qbt 2770 qbittorrent chill -"
+    "d /downloads/qbt/incomplete 2770 qbittorrent chill -"
+    # Compatibility paths resolve to the same live configs read by the daemons.
+    "L+ /var/lib/radarr/config.xml - - - - /var/lib/radarr/.config/Radarr/config.xml"
+    "L+ /var/lib/sonarr/config.xml - - - - /var/lib/sonarr/.config/NzbDrone/config.xml"
+    "L+ /usr/local/bin/chill_health_probe.py - - - - ${./chill-automation/monitor}/payloads/chill_health_probe.py"
+    "L+ /opt/chill/latino-gate/chill_latino_gate.py - - - - ${./chill-automation/monitor}/payloads/chill_latino_gate.py"
+    "L+ /usr/local/bin/chill_io_gate.py - - - - ${./chill-automation/io}/chill_io_gate.py"
+    "L+ /opt/chill/downloads-gc/chill_downloads_gc.py - - - - ${./chill-automation/gc}/chill_downloads_gc.py"
+  ];
   systemd.timers = {
     chill-downloads-gc = {
       wantedBy = [ "timers.target" ];

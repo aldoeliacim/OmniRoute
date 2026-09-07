@@ -145,7 +145,7 @@ survive the failure it exists for. Hence **`sync-esp.timer`**: it mirrors
 | Interface | Address | Role |
 |---|---|---|
 | `vmbr0` | **192.168.1.1/24** | LAN bridge (kept the PVE-era name for muscle memory) |
-| `tailscale0` | **100.64.0.9** | tailnet, node ID 18 |
+| `tailscale0` | **100.64.1.1** | tailnet, node ID 18 (renumbered from 100.64.0.9 on 2026-09-07) |
 | `incusbr0` | 10.10.10.1/24 | Incus containers |
 | `docker0` / `br-…` | 172.17-18.x | Docker |
 
@@ -364,20 +364,48 @@ not speculatively.
 ### Linting
 
 ```bash
-nix flake check                     # runs ALL THREE checks below
-nix fmt                             # format the repo with nixfmt
+# Explicitly build all four pinned gates (no system activation or lock changes).
+nix build --no-link --no-write-lock-file --print-build-logs \
+  .#checks.x86_64-linux.format \
+  .#checks.x86_64-linux.statix \
+  .#checks.x86_64-linux.deadnix \
+  .#checks.x86_64-linux.chill-automation
 
-nix run nixpkgs#nixfmt -- --check *.nix  # formatting  (currently: clean)
-nix run nixpkgs#statix -- check .        # anti-patterns  (currently: 0)
-nix run nixpkgs#deadnix -- .             # unused bindings (currently: 0)
-nix run nixpkgs#deadnix -- --edit .      # auto-remove unused args
+nix fmt --no-write-lock-file         # format tracked Nix files recursively
+bash ./check-gate-test.sh            # isolated baseline + negative gate tests
 ```
 
-**These are enforced, not optional.** `flake.nix` declares `checks.x86_64-linux`
-for nixfmt, statix and deadnix, and `nixos-rebuild` runs `nix flake check`
-implicitly — so a rebuild fails if the config is unformatted or has dead code.
-No CI, no git hooks, nothing to install or remember. Each check is its own
-derivation so a failure names the tool that failed.
+**These are enforced through `system.extraDependencies`, not an implicit
+`nix flake check`.** `flake.nix` puts all four `checks.x86_64-linux` outputs in
+the NixOS system closure. Normal system builds (including `nixos-rebuild
+build`, `test` and `switch`) must realize those dependencies before succeeding;
+a cached successful derivation can be reused. `nixos-rebuild` does **not** run
+`nix flake check` automatically. For gate execution evidence use the explicit
+build above; add `--rebuild` to rerun an already-built check rather than reuse it.
+A `nix flake check` summary alone is not evidence that checks executed.
+
+The four gates are:
+
+- **format:** pinned nixfmt with `--check --strict --verify`, recursively over
+  Nix source, including nested ARR modules and hidden `.nix` files.
+- **statix:** anti-pattern checking from the source root, honoring `statix.toml`.
+- **deadnix:** unused bindings with `--fail --hidden`.
+- **chill-automation:** Python regression suites, shell test runner and media
+  classifier self-test; ShellCheck runs on all `chill-automation/**/*.sh`
+  payloads/test scripts and `check-gate-test.sh`. A nonzero shell/test exit
+  fails this derivation too. These are native checks, not NixOS VM tests.
+
+Git flakes check **tracked working-tree content**, including tracked dirty
+files; new files must be explicitly added to Git before they are gated. With no
+arguments, `nix fmt` also uses the recursive tracked Nix file list, leaving
+untracked backups alone; explicit formatter arguments target the supplied paths.
+The negative-test script snapshots the selected flake into the Nix store, then
+injects fixtures only into unique disposable `/tmp` copies. It never overwrites
+the source checkout, rebuilds the system or activates services. It exits nonzero
+on an unexpected baseline failure or an accepted bad fixture. An optional flake
+reference selects another source; `path:` flakes include the entire directory,
+so only use curated copies with that form. No CI or Git hooks are required for
+the four closure dependencies.
 
 > Gotcha found while building this: `statix check ${./.}` **silently ignores
 > `statix.toml`**. statix looks for its config by walking up from the *current
@@ -391,9 +419,10 @@ form is what the NixOS manual uses *and* what keeps `grep -rn "services.radarr"`
 working - the exact command section 8 tells you to use to find a service's
 owning module. The reasoning lives in `statix.toml` so nobody "fixes" it back.
 
-**Verify a cleanup changed nothing.** For source-only edits, compare the system
-derivation before and after - an identical hash means the built system is
-bit-for-bit unchanged, so there is no rebuild risk:
+**Inspect the build impact of a cleanup.** The system derivation below includes
+the source-sensitive gate dependencies, so even formatting-only or documentation
+edits can change its hash. A different hash is not by itself a runtime behavior
+change; review the source diff and compare built generations with `nvd` as above.
 
 ```bash
 nix eval .#nixosConfigurations.huitecoya.config.system.build.toplevel.drvPath --raw

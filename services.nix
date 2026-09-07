@@ -69,7 +69,7 @@
     # Origins is checked on the login WebSocket, not the page load — a missing
     # origin means the page renders and login silently fails. List every way
     # this box is actually reached: tailnet IP, LAN IP, name, localhost.
-    settings.WebService.Origins = lib.mkForce "https://100.64.0.9:9091 https://192.168.1.1:9091 https://huitecoya:9091 https://localhost:9091";
+    settings.WebService.Origins = lib.mkForce "https://100.64.1.1:9091 https://192.168.1.1:9091 https://huitecoya:9091 https://localhost:9091";
   };
 
   # ── incus ─────────────────────────────────────────────────────────────────

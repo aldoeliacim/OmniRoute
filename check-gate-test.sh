@@ -1,67 +1,84 @@
 #!/usr/bin/env bash
-# Prove the flake checks REJECT bad input.
-#
-# Earlier version of this script reported a false failure: it looked for
-# specific words in `nix flake check` output, but nix buffers a failing
-# derivation's log and prints a pointer to `nix log` instead. Assert on the
-# EXIT CODE of the individual check build - that is the thing the gate
-# actually keys on.
-set -u
-cd /etc/nixos || exit 1
+# Prove the four checks reject bad input, using disposable source copies only.
+# Usage: bash check-gate-test.sh [flake-reference-or-source-directory]
+# Requires Nix with flakes, Python 3 and the usual coreutils; no rebuild/switch.
+set -euo pipefail
 
-check() {  # check <attr> -> 0 if it builds (passes), 1 if it fails
-  nix build ".#checks.x86_64-linux.$1" --no-link >/dev/null 2>&1
+if (( $# > 1 )); then
+  printf 'Usage: %s [flake-reference-or-source-directory]\n' "$0" >&2
+  exit 2
+fi
+source_ref=${1:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}
+work=$(mktemp -d /tmp/chill-gate-test.XXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+# Metadata gives an immutable Nix-store snapshot. Git flakes include tracked
+# working-tree contents (including dirty files), not untracked backups/secrets.
+# An explicit path flake includes its whole directory: use a curated copy.
+nix flake metadata --no-write-lock-file --json "$source_ref" > "$work/metadata.json"
+source_path=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' "$work/metadata.json")
+cp -R -- "$source_path" "$work/baseline"
+chmod -R u+w "$work/baseline"
+
+check() {
+  nix build --no-link --no-write-lock-file --print-build-logs \
+    "path:$tree#checks.x86_64-linux.$1"
 }
 
-echo "=== 1. baseline: all three checks pass on the current tree ==="
-for c in format statix deadnix; do
-  if check "$c"; then echo "  $c: PASS"; else echo "  $c: FAIL (unexpected!)"; fi
+expect_pass() {
+  local gate=$1
+  if check "$gate"; then
+    printf 'PASS: baseline %s\n' "$gate"
+  else
+    printf 'FAIL: baseline %s rejected valid source\n' "$gate" >&2
+    exit 1
+  fi
+}
+
+expect_reject() {
+  local gate=$1 label=$2
+  if check "$gate"; then
+    printf 'FAIL: %s accepted deliberately broken input\n' "$label" >&2
+    exit 1
+  else
+    printf 'PASS: %s rejected deliberately broken input\n' "$label"
+  fi
+}
+
+fixture() {
+  tree="$work/$1"
+  cp -R -- "$work/baseline" "$tree"
+}
+
+tree="$work/baseline"
+for gate in format statix deadnix chill-automation; do
+  expect_pass "$gate"
 done
 
-cp chill-stats.nix /tmp/orig.nix
+fixture format
+printf '{a=1;}\n' > "$tree/chill-automation/arr/.gate-fixture.nix"
+expect_reject format 'nested/hidden Nix formatting'
 
-echo
-echo "=== 2. break FORMATTING deliberately ==="
-printf '{\n  services.x=   {enable=true;};\n}\n' > chill-stats.nix
-if check format; then
-  echo "  format: ❌ accepted badly-formatted input - NOT A GATE"
-else
-  echo "  format: ✅ REJECTED"
-fi
-cp /tmp/orig.nix chill-stats.nix
+fixture statix
+printf '{ x = let in 1; }\n' > "$tree/chill-automation/arr/gate-fixture.nix"
+expect_reject statix 'statix empty let'
 
-echo
-echo "=== 3. break DEADNIX deliberately (unused lambda args) ==="
-printf '{\n  lib,\n  pkgs,\n  ...\n}:\n{\n  environment.systemPackages = [ ];\n}\n' > chill-stats.nix
-nix run nixpkgs#nixfmt -- chill-stats.nix 2>/dev/null   # keep format check green
-if check deadnix; then
-  echo "  deadnix: ❌ accepted unused bindings - NOT A GATE"
-else
-  echo "  deadnix: ✅ REJECTED"
-fi
-cp /tmp/orig.nix chill-stats.nix
+fixture deadnix
+printf '{ unused, ... }: { }\n' > "$tree/chill-automation/arr/.gate-fixture.nix"
+expect_reject deadnix 'deadnix unused argument'
 
-echo
-echo "=== 4. break STATIX deliberately (empty let) ==="
-printf '{\n  x =\n    let\n    in\n    1;\n}\n' > chill-stats.nix
-nix run nixpkgs#nixfmt -- chill-stats.nix 2>/dev/null
-if check statix; then
-  echo "  statix: ❌ accepted an anti-pattern - NOT A GATE"
-else
-  echo "  statix: ✅ REJECTED"
-fi
-cp /tmp/orig.nix chill-stats.nix
+fixture shellcheck
+printf '%s\n' '#!/usr/bin/env bash' "printf '%s\\n' \$gate_unquoted" \
+  > "$tree/chill-automation/monitor/payloads/gate-fixture.sh"
+expect_reject chill-automation 'ShellCheck unquoted expansion'
 
-echo
-echo "=== 5. statix.toml is actually honoured (repeated_keys must stay OFF) ==="
-if check statix; then
-  echo "  ✅ repeated_keys still disabled - the config IS being read"
-else
-  echo "  ❌ statix now fails on the real tree - statix.toml is being ignored"
-fi
+fixture shell-exit
+# Keep the existing tests intact; a clean-syntax, clean-ShellCheck failure after
+# them must still stop the derivation before it can create its success output.
+printf '\nexit 23\n' >> "$tree/chill-automation/monitor/tests/run.sh"
+expect_reject chill-automation 'shell test runner exit 23'
 
-echo
-echo "=== 6. restored ==="
-nix flake check 2>&1 | tail -1
-echo "  chill-stats.nix modified: $(git diff --name-only chill-stats.nix | wc -l) files"
-rm -f /tmp/orig.nix
+printf 'PASS: all four baselines and five negative cases; source tree untouched\n'

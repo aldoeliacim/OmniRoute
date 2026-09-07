@@ -1,0 +1,131 @@
+diff --git a/src/NzbDrone.Core.Test/IndexerTests/TorznabTests/TorznabFixture.cs b/src/NzbDrone.Core.Test/IndexerTests/TorznabTests/TorznabFixture.cs
+index 0768e1e..4589df9 100644
+--- a/src/NzbDrone.Core.Test/IndexerTests/TorznabTests/TorznabFixture.cs
++++ b/src/NzbDrone.Core.Test/IndexerTests/TorznabTests/TorznabFixture.cs
+@@ -2,0 +3 @@
++using System.Net;
+@@ -138,0 +140,93 @@ public async Task should_parse_recent_feed_from_torznab_animetosho()
++        [TestCase(false)]
++        [TestCase(true)]
++        public void replay_torrentscsv_empty_feed_should_only_warn_when_rss_disabled(bool enableRss)
++        {
++            ((IndexerDefinition)Subject.Definition).EnableRss = enableRss;
++            Mocker.GetMock<IHttpClient>()
++                .Setup(o => o.ExecuteAsync(It.Is<HttpRequest>(v => v.Method == HttpMethod.Get)))
++                .Returns<HttpRequest>(r => Task.FromResult(new HttpResponse(r, new HttpHeader(), "<rss version=\"2.0\"><channel /></rss>")));
++
++            var result = new NzbDroneValidationResult(Subject.Test());
++            result.IsValid.Should().Be(!enableRss);
++            result.HasWarnings.Should().Be(!enableRss);
++        }
++
++        [Test]
++        public void replay_torrentscsv_search_only_still_rejects_connection_failure()
++        {
++            ((IndexerDefinition)Subject.Definition).EnableRss = false;
++            Mocker.GetMock<IHttpClient>()
++                .Setup(o => o.ExecuteAsync(It.IsAny<HttpRequest>()))
++                .ThrowsAsync(new HttpRequestException("Connection failed"));
++
++            var result = new NzbDroneValidationResult(Subject.Test());
++            result.IsValid.Should().BeFalse();
++            result.HasWarnings.Should().BeFalse();
++            NzbDrone.Test.Common.ExceptionVerification.ExpectedWarns(1);
++        }
++
++        [TestCase(false)]
++        [TestCase(true)]
++        public void replay_b1_broken_date_item_must_remain_a_hard_error(bool enableRss)
++        {
++            InitLogging();
++            ((IndexerDefinition)Subject.Definition).EnableRss = enableRss;
++            const string feed = "<rss version=\"2.0\"><channel><item><title>broken item</title><pubDate>not-a-date</pubDate></item></channel></rss>";
++            Mocker.GetMock<IHttpClient>()
++                .Setup(o => o.ExecuteAsync(It.Is<HttpRequest>(v => v.Method == HttpMethod.Get)))
++                .Returns<HttpRequest>(r => Task.FromResult(new HttpResponse(r, new HttpHeader(), feed)));
++
++            var result = new NzbDroneValidationResult(Subject.Test());
++            NzbDrone.Test.Common.ExceptionVerification.ExpectedErrors(1);
++            NzbDrone.Test.Common.ExceptionVerification.ExpectedWarns(1);
++            result.IsValid.Should().BeFalse();
++            result.HasWarnings.Should().BeFalse();
++        }
++
++        [TestCase("<rss")]
++        [TestCase("<html />")]
++        [TestCase("<rss version=\"2.0\" />")]
++        public void replay_b1_search_only_rejects_invalid_feed(string feed)
++        {
++            InitLogging();
++            ((IndexerDefinition)Subject.Definition).EnableRss = false;
++            Mocker.GetMock<IHttpClient>()
++                .Setup(o => o.ExecuteAsync(It.Is<HttpRequest>(v => v.Method == HttpMethod.Get)))
++                .Returns<HttpRequest>(r => Task.FromResult(new HttpResponse(r, new HttpHeader(), feed)));
++
++            var result = new NzbDroneValidationResult(Subject.Test());
++            NzbDrone.Test.Common.ExceptionVerification.ExpectedWarns(feed == "<rss" ? 1 : 0);
++            result.IsValid.Should().BeFalse();
++            result.HasWarnings.Should().BeFalse();
++        }
++
++        [Test]
++        public void replay_b1_search_only_rejects_discarded_feed()
++        {
++            InitLogging();
++            ((IndexerDefinition)Subject.Definition).EnableRss = false;
++            const string feed = "<rss version=\"2.0\"><channel><item><title>usenet item</title><pubDate>Sat, 11 Apr 2015 21:34:00 -0600</pubDate><enclosure url=\"http://indexer.local/file.nzb\" length=\"123\" type=\"application/x-nzb\" /></item></channel></rss>";
++            Mocker.GetMock<IHttpClient>()
++                .Setup(o => o.ExecuteAsync(It.Is<HttpRequest>(v => v.Method == HttpMethod.Get)))
++                .Returns<HttpRequest>(r => Task.FromResult(new HttpResponse(r, new HttpHeader(), feed)));
++
++            var result = new NzbDroneValidationResult(Subject.Test());
++            NzbDrone.Test.Common.ExceptionVerification.ExpectedWarns(1);
++            result.IsValid.Should().BeFalse();
++            result.HasWarnings.Should().BeFalse();
++        }
++
++        [TestCase(HttpStatusCode.Unauthorized)]
++        [TestCase(HttpStatusCode.InternalServerError)]
++        public void replay_b1_search_only_rejects_http_error_with_empty_xml(HttpStatusCode statusCode)
++        {
++            ((IndexerDefinition)Subject.Definition).EnableRss = false;
++            Mocker.GetMock<IHttpClient>()
++                .Setup(o => o.ExecuteAsync(It.Is<HttpRequest>(v => v.Method == HttpMethod.Get)))
++                .Returns<HttpRequest>(r => Task.FromResult(new HttpResponse(r, new HttpHeader { ContentType = "application/rss+xml" }, "<rss version=\"2.0\"><channel /></rss>", statusCode)));
++
++            var result = new NzbDroneValidationResult(Subject.Test());
++            result.IsValid.Should().BeFalse();
++            result.HasWarnings.Should().BeFalse();
++        }
++
+diff --git a/src/NzbDrone.Core/Indexers/HttpIndexerBase.cs b/src/NzbDrone.Core/Indexers/HttpIndexerBase.cs
+index b62b678..36b5fc8 100644
+--- a/src/NzbDrone.Core/Indexers/HttpIndexerBase.cs
++++ b/src/NzbDrone.Core/Indexers/HttpIndexerBase.cs
+@@ -17,0 +18 @@
++using NzbDrone.Core.Validation;
+@@ -387 +388,7 @@ protected virtual async Task<ValidationFailure> TestConnection()
+-                    return new ValidationFailure(string.Empty, _localizationService.GetLocalizedString("IndexerValidationNoResultsInConfiguredCategories"));
++                    return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("IndexerValidationNoResultsInConfiguredCategories"))
++                    {
++                        // Only a confirmed empty RSS feed may be accepted for a search-only indexer.
++                        // Parsers can return no releases after rejecting items or the response itself.
++                        IsWarning = !((IndexerDefinition)Definition).EnableRss &&
++                                    parser is RssParser rssParser && rssParser.IsValidEmptyResponse
++                    };
+diff --git a/src/NzbDrone.Core/Indexers/RssParser.cs b/src/NzbDrone.Core/Indexers/RssParser.cs
+index 4f4f5ce..96703be 100644
+--- a/src/NzbDrone.Core/Indexers/RssParser.cs
++++ b/src/NzbDrone.Core/Indexers/RssParser.cs
+@@ -42,0 +43,3 @@ public class RssParser : IParseIndexerResponse
++        // True only for a successful RSS response with no items, not discarded releases.
++        public bool IsValidEmptyResponse { get; private set; }
++
+@@ -52,0 +56 @@ public virtual IList<ReleaseInfo> ParseResponse(IndexerResponse indexerResponse)
++            IsValidEmptyResponse = false;
+@@ -90,0 +95,5 @@ public virtual IList<ReleaseInfo> ParseResponse(IndexerResponse indexerResponse)
++            IsValidEmptyResponse = indexerResponse.HttpResponse.StatusCode == HttpStatusCode.OK &&
++                                   document.Root?.Name == "rss" &&
++                                   document.Root.Element("channel") != null &&
++                                   items.Count == 0;
++

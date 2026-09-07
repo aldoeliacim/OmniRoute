@@ -27,8 +27,18 @@
       # --load-mode mlock pins the ~104 GB model resident; the default 8 MB
       # RLIMIT_MEMLOCK makes mlock() fail with EPERM. Raise it for the service.
       LimitMEMLOCK = "infinity";
-      # Background fallback lane — must never starve Jellyfin or interactive work.
+      # Scheduling. Nice only orders threads INSIDE one cgroup; across cgroups
+      # (this unit vs the Incus runner containers vs jellyfin) cgroup-v2
+      # cpu.weight decides. Measured 2026-09-05: a DDS pytest matrix in the
+      # gh-runner container (cpu.weight 100, uncapped) drove load to 45 and
+      # this service's cpu.pressure to full avg60=2.62 while Nice=10 did
+      # nothing — every request queued past the gateway's 300 s cap.
+      # Weight 300 vs the containers' ~92 gives inference ~3x the share under
+      # contention and costs nothing when the box is idle. The containers are
+      # additionally hard-capped via Incus limits.cpu.allowance (24 / 8 cores).
+      # Keep Nice=10 so it still yields to interactive shells in its own slice.
       Nice = 10;
+      CPUWeight = 300;
     };
   };
 }
