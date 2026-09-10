@@ -122,7 +122,6 @@
           ./ingress.nix
           ./observ.nix
           ./hal-compute.nix
-          ./qwen-inference.nix
           ./hal-voice.nix
           ./hal-realtime.nix
           ./skullking.nix

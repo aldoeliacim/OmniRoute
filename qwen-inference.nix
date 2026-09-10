@@ -8,10 +8,12 @@
 # gateway advertising a model whose upstream refused every connection). A
 # hand-started process is not a service; this makes it survive both.
 #
-# The llama-server argv — including the MEASURED `-t 24` optimum for this EPYC
-# 7513 and the `--load-mode mlock` of the ~104 GB model — stays in
-# /srv/models/serve_qwen.sh so that file remains the single source of truth for
-# tuning. This unit only supervises it and grants the memlock budget mlock needs.
+# The llama-server argv — including the MEASURED thread split (`-t 24` for
+# latency-bound decode, `-tb 48` for compute-bound prefill; the sweep tables
+# live in that file) and the `--load-mode mlock` of the ~104 GB model — stays
+# in /srv/models/serve_qwen.sh so that file remains the single source of truth
+# for tuning. This unit only supervises it and grants the memlock budget mlock
+# needs.
 { pkgs, ... }: {
   systemd.services.qwen-inference = {
     description = "Qwen3.8-Flash-Next (llama.cpp, OpenAI API :8100) — local inference + leak-judge lane";
