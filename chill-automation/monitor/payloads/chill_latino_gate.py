@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import stat
 import sys
@@ -67,6 +68,17 @@ class Store:
                     identity TEXT NOT NULL, checked TEXT, attempted INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS outbox (
                     id TEXT PRIMARY KEY, body TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS outbox_suppressions (
+                    id TEXT PRIMARY KEY, reason TEXT NOT NULL, suppressed_at TEXT NOT NULL,
+                    FOREIGN KEY(id) REFERENCES outbox(id));
+                CREATE TABLE IF NOT EXISTS finding_queue (
+                    id TEXT PRIMARY KEY, path TEXT NOT NULL, identity TEXT NOT NULL,
+                    status TEXT NOT NULL, origin TEXT NOT NULL,
+                    tmdb_id INTEGER, tvdb_id INTEGER, detected_at TEXT NOT NULL,
+                    CHECK(tmdb_id IS NULL OR (typeof(tmdb_id)='integer' AND tmdb_id>0)),
+                    CHECK(tvdb_id IS NULL OR (typeof(tvdb_id)='integer' AND tvdb_id>0)));
+                CREATE TABLE IF NOT EXISTS queue_baseline (
+                    path TEXT PRIMARY KEY, identity TEXT NOT NULL);
                 -- Additive migration: original jobs, cursors and outbox are untouched.
                 CREATE TABLE IF NOT EXISTS job_generations (
                     path TEXT PRIMARY KEY, generation INTEGER NOT NULL
@@ -132,8 +144,82 @@ class Store:
                 origin=excluded.origin WHERE jobs.identity != excluded.identity''', (path, origin, identity))
 
     def pending(self, limit=20):
-        return [dict(r) for r in self.conn.execute(
-            'SELECT id,body FROM outbox WHERE delivered=0 ORDER BY rowid LIMIT ?', (limit,))]
+        return [dict(r) for r in self.conn.execute('''SELECT id,body FROM outbox o
+            WHERE delivered=0 AND NOT EXISTS
+              (SELECT 1 FROM outbox_suppressions s WHERE s.id=o.id)
+            ORDER BY rowid LIMIT ?''', (limit,))]
+
+    def activate_queue(self):
+        """Freeze pre-existing jobs so the new queue contains only later file epochs."""
+        if self.get_meta('queue:activated_at') is not None:
+            return False
+        activated = datetime.now(timezone.utc).isoformat()
+        with self.conn:
+            self.conn.execute('INSERT OR IGNORE INTO queue_baseline SELECT path,identity FROM jobs')
+            self.conn.execute('INSERT INTO meta(key,value) VALUES (?,?)', ('queue:activated_at', activated))
+        return True
+
+    def queue_eligible(self, path, identity):
+        row = self.conn.execute('SELECT identity FROM queue_baseline WHERE path=?', (path,)).fetchone()
+        return row is None or row[0] != identity
+
+    def enqueue_finding(self, *, item_id, path, identity, status, origin,
+                        tmdb_id=None, tvdb_id=None, detected_at):
+        if status not in {'SIN_ESPANOL', 'SOSPECHOSO', 'REVISAR_TAG'}:
+            raise ValueError('only actionable findings belong in the artisan queue')
+        if tmdb_id is not None and (type(tmdb_id) is not int or tmdb_id <= 0):
+            raise ValueError('tmdb_id must be a positive integer or null')
+        if tvdb_id is not None and (type(tvdb_id) is not int or tvdb_id <= 0):
+            raise ValueError('tvdb_id must be a positive integer or null')
+        with self.conn:
+            cursor = self.conn.execute('''INSERT OR IGNORE INTO finding_queue
+                (id,path,identity,status,origin,tmdb_id,tvdb_id,detected_at)
+                VALUES (?,?,?,?,?,?,?,?)''',
+                (item_id, path, identity, status, origin, tmdb_id, tvdb_id, detected_at))
+        return cursor.rowcount == 1
+
+    def export_findings(self, target):
+        """Materialise the durable queue as JSONL, atomically, with one .bak."""
+        target = Path(target)
+        parent = target.parent
+        if not parent.is_dir():
+            raise RuntimeError(f'queue directory missing: {parent}')
+        rows = self.conn.execute('''SELECT id,path,tmdb_id,tvdb_id,detected_at,status,origin
+            FROM finding_queue ORDER BY detected_at,id''').fetchall()
+        payload = ''.join(json.dumps({
+            'id': row['id'], 'path': row['path'],
+            'tmdb': row['tmdb_id'], 'tvdb': row['tvdb_id'],
+            'fecha': row['detected_at'], 'status': row['status'], 'origin': row['origin'],
+        }, ensure_ascii=False, sort_keys=True) + '\n' for row in rows).encode('utf-8')
+        if target.exists() and target.read_bytes() == payload:
+            return len(rows)
+        temporary = target.with_name(f'.{target.name}.tmp-{os.getpid()}')
+        try:
+            with temporary.open('xb') as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            directory = parent.stat()
+            os.chmod(temporary, 0o660)
+            try:
+                os.chown(temporary, directory.st_uid, directory.st_gid)
+            except PermissionError:
+                pass
+            if target.exists():
+                backup = target.with_name(target.name + '.bak')
+                shutil.copy2(target, backup)
+                with backup.open('rb') as handle:
+                    os.fsync(handle.fileno())
+            os.replace(temporary, target)
+            descriptor = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+        return len(rows)
 
     def ack(self, ids):
         if not isinstance(ids, list) or any(not isinstance(x, str) or len(x) != 64 or any(c not in '0123456789abcdef' for c in x) for x in ids):
@@ -496,7 +582,56 @@ def discover_manual(store, roots, max_entries=1000000):
                     store.queue(os.path.join(directory, name), 'manual')
 
 
-def scan_pending(store, limit, probe=classify):
+class ExternalIdResolver:
+    """Resolve a media path to the owning Radarr TMDB or Sonarr TVDB id."""
+    def __init__(self, apps):
+        self.apps = {name: (base, ver, key) for name, base, ver, key in apps}
+        self.catalogs = {}
+
+    def catalog(self, app):
+        if app in self.catalogs:
+            return self.catalogs[app]
+        if app not in self.apps:
+            self.catalogs[app] = []
+            return []
+        base, ver, key = self.apps[app]
+        route, external = ('movie', 'tmdbId') if app == 'radarr' else ('series', 'tvdbId')
+        data = http_json(f'{base}/api/{ver}/{route}', key)
+        if not isinstance(data, list):
+            raise RuntimeError(f'malformed {app} catalog')
+        rows = []
+        for item in data:
+            root, value = item.get('path'), item.get(external)
+            if isinstance(root, str) and os.path.isabs(root) and type(value) is int and value > 0:
+                rows.append((os.path.normpath(root), value))
+        self.catalogs[app] = rows
+        return rows
+
+    def resolve(self, path, preferred=None):
+        path = os.path.normpath(path)
+        order = [preferred] if preferred in self.apps else []
+        order.extend(app for app in ('radarr', 'sonarr') if app in self.apps and app not in order)
+        candidates = []
+        for app in order:
+            for root, value in self.catalog(app):
+                try:
+                    inside = os.path.commonpath((path, root)) == root
+                except ValueError:
+                    inside = False
+                if inside:
+                    candidates.append((len(root), app, value))
+        if not candidates:
+            return {'tmdb': None, 'tvdb': None}
+        candidates.sort(reverse=True)
+        length, app, value = candidates[0]
+        if any(other_length == length and (other_app, other_value) != (app, value)
+               for other_length, other_app, other_value in candidates[1:]):
+            raise RuntimeError('ambiguous arr ownership for media path')
+        return {'tmdb': value if app == 'radarr' else None,
+                'tvdb': value if app == 'sonarr' else None}
+
+
+def scan_pending(store, limit, probe=classify, queue=None, resolver=None):
     rows = store.conn.execute(f'''SELECT j.* FROM jobs j
         WHERE {ACTIVE_JOB}
         ORDER BY j.attempted, j.rowid LIMIT ?''', (limit,)).fetchall()
@@ -526,11 +661,28 @@ def scan_pending(store, limit, probe=classify):
         item = digest(path + '\0' + before + '\0' + status)
         body = ('GUARDIA LATINO — revision de etiquetas (no verifica dialecto)\n'
                 f'{status}: {path}\nOrigen: {row["origin"]}\n{detail}')
+        publish = status not in SILENT and (not queue or store.queue_eligible(path, before))
         with store.conn:
-            if status not in SILENT:
+            if publish:
                 store.conn.execute('INSERT OR IGNORE INTO outbox(id,body) VALUES (?,?)', (item, body))
             if status != 'ERROR':
                 store.conn.execute('UPDATE jobs SET identity=?, checked=? WHERE path=?', (before, before, path))
+        if (queue and status in {'SIN_ESPANOL', 'SOSPECHOSO', 'REVISAR_TAG'}
+                and store.queue_eligible(path, before)):
+            ids = {'tmdb': None, 'tvdb': None}
+            if resolver is not None:
+                try:
+                    ids = resolver(path, row['origin'])
+                except Exception as exc:
+                    print(f'external id unresolved for finding ({type(exc).__name__})', file=sys.stderr)
+            store.enqueue_finding(
+                item_id=item, path=path, identity=before, status=status,
+                origin=row['origin'], tmdb_id=ids.get('tmdb'), tvdb_id=ids.get('tvdb'),
+                detected_at=datetime.now(timezone.utc).isoformat(),
+            )
+    if queue:
+        count = store.export_findings(queue)
+        print(f'artisan_queue={count}', file=sys.stderr)
     print(f'checked={len(rows)} probe_errors={errors}', file=sys.stderr)
     return 1 if errors else 0
 
@@ -548,6 +700,7 @@ def main(argv=None):
                         choices=['scan','backlog','backfill-history','reconcile','peek','ack','migrate'], default='scan')
     parser.add_argument('--state-dir', default=STATE_DIR)
     parser.add_argument('--spool', help='legacy spool to import, NEVER append or drain')
+    parser.add_argument('--queue', help='materialised artisan JSONL queue (explicit opt-in)')
     parser.add_argument('--root', action='append', help='repeat for each current video library root')
     parser.add_argument('--max-files', type=positive, default=400)
     parser.add_argument('--max-pages', type=positive, default=1000)
@@ -562,7 +715,9 @@ def main(argv=None):
     # Delivery never creates a DB implicitly: missing DB is an operational error.
     if args.command == 'peek':
         with closing(sqlite3.connect(db.resolve().as_uri() + '?mode=ro', uri=True)) as conn:
-            rows = conn.execute('SELECT id,body FROM outbox WHERE delivered=0 ORDER BY rowid LIMIT ?', (args.limit,))
+            rows = conn.execute('''SELECT id,body FROM outbox o WHERE delivered=0
+                AND NOT EXISTS (SELECT 1 FROM outbox_suppressions s WHERE s.id=o.id)
+                ORDER BY rowid LIMIT ?''', (args.limit,))
             print(json.dumps([{'id':r[0],'body':r[1]} for r in rows], ensure_ascii=False))
         return 0
     if args.command in ('ack', 'backlog', 'backfill-history', 'reconcile') and not db.exists():
@@ -579,10 +734,13 @@ def main(argv=None):
                 store.ack(ids)
                 print(json.dumps({'acked': ids}))
                 return 0
+            if args.queue and store.activate_queue():
+                baseline = store.conn.execute('SELECT count(*) FROM queue_baseline').fetchone()[0]
+                print(f'artisan_queue_baseline={baseline}', file=sys.stderr)
             if args.command == 'backlog':
                 # A single bounded probe batch: no Arr access, discovery, spool
                 # migration, implicit reconciliation, sends or acknowledgments.
-                return scan_pending(store, args.max_files)
+                return scan_pending(store, args.max_files, queue=args.queue)
             if args.command in ('backfill-history', 'reconcile'):
                 errors = 0
                 apps = []
@@ -604,9 +762,12 @@ def main(argv=None):
             if args.command == 'migrate':
                 return 0
             errors = 0
+            apps = []
             for name, base, ver, config in APPS:
                 try:
-                    discover_history(store, name, base, ver, api_key(config), args.max_pages)
+                    key = api_key(config)
+                    apps.append((name, base, ver, key))
+                    discover_history(store, name, base, ver, key, args.max_pages)
                 except Exception as exc:
                     # Do not print API URLs/headers/keys in errors.
                     print(f'{name}: discovery failed ({type(exc).__name__}): {str(exc)[:200]}', file=sys.stderr)
@@ -616,7 +777,9 @@ def main(argv=None):
             except Exception as exc:
                 print(f'manual discovery failed: {exc}', file=sys.stderr)
                 errors += 1
-            return max(bool(errors), scan_pending(store, args.max_files))
+            resolver = ExternalIdResolver(apps)
+            return max(bool(errors), scan_pending(
+                store, args.max_files, queue=args.queue, resolver=resolver.resolve))
         finally:
             store.close()
 

@@ -4,6 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 export PYTHONWARNINGS=error
 python3 -m unittest discover -s tests -p test_repairs.py -v
+python3 -m unittest discover -s tests -p test_queue.py -v
 python3 -m unittest discover -s tests -p test_health.py -v
 python3 -m unittest discover -s tests -p test_e2e.py -v
 python3 -m unittest discover -s tests -p test_reconciliation.py -v

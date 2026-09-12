@@ -130,7 +130,8 @@ in
         NoNewPrivileges = true;
         ProtectSystem = "strict";
         ProtectHome = true;
-        ExecStart = "${pkgs.python3}/bin/python3 ${./chill-automation/monitor}/payloads/chill_latino_gate.py scan --max-files 400 --spool /var/lib/chill-latino-gate/spool.txt";
+        ReadWritePaths = [ "/chill/.latino-backfill" ];
+        ExecStart = "${pkgs.python3}/bin/python3 ${./chill-automation/monitor}/payloads/chill_latino_gate.py scan --max-files 400 --spool /var/lib/chill-latino-gate/spool.txt --queue /chill/.latino-backfill/queue.jsonl";
       };
     };
   };
