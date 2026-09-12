@@ -90,6 +90,8 @@
       "dist"
       "build"
       ".cache"
+      ".pytest_cache"
+      "__pycache__"
       ".npm"
       ".cargo"
       ".bun"
