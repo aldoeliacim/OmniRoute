@@ -24,6 +24,8 @@
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+      inherit (nixpkgs) lib;
+      importRemux = import ./chill-automation/remux/package.nix { inherit pkgs lib; };
     in
     {
       # Checks are explicit dependencies of the system closure below, not
@@ -40,7 +42,9 @@
                 pkgs.python3
                 pkgs.bash
                 pkgs.ffmpeg
+                pkgs.mkvtoolnix-cli
                 pkgs.shellcheck
+                pkgs.util-linux
               ];
             }
             ''
@@ -53,8 +57,26 @@
               python3 -W error::ResourceWarning -m unittest discover -s automation/contracts -v
               python3 -W error::ResourceWarning -m unittest discover -s automation/gc -v
               python3 -W error::ResourceWarning -m unittest discover -s automation/io -v
+              python3 -W error::ResourceWarning -m unittest discover -s automation/remux -v
               bash automation/monitor/tests/run.sh
               python3 automation/monitor/payloads/chill_latino_gate.py --self-test
+              touch "$out"
+            '';
+        chill-import-remux-runtime =
+          pkgs.runCommand "check-chill-import-remux-runtime" { nativeBuildInputs = [ pkgs.ffmpeg ]; }
+            ''
+              work="$TMPDIR/remux-runtime"
+              mkdir -p "$work"
+              env -i radarr_eventtype=Test ${importRemux.hook}/bin/chill-import-remux.sh
+              ffmpeg -hide_banner -loglevel error \
+                -f lavfi -i testsrc=size=160x90:rate=10 \
+                -f lavfi -i sine=frequency=440:sample_rate=48000 \
+                -t 2 -c:v mpeg4 -c:a aac -f matroska pipe:1 > "$work/bad.mkv"
+              env -i \
+                radarr_eventtype=Download \
+                radarr_moviefile_path="$work/bad.mkv" \
+                ${importRemux.hook}/bin/chill-import-remux.sh
+              env -i ${importRemux.fixseek}/bin/fixseek.py --check "$work/bad.mkv"
               touch "$out"
             '';
         # Official RFC 166 formatter. --check exits non-zero on drift.

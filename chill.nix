@@ -2,7 +2,11 @@
 # State restored from the CT102 image; media on /chill, downloads on
 # /downloads — same paths the container used via mp0/mp1, so every DB's
 # absolute paths keep working unchanged.
-{ pkgs, lib, ... }: {
+{ pkgs, lib, ... }:
+let
+  importRemux = import ./chill-automation/remux/package.nix { inherit pkgs lib; };
+in
+{
   # ── media core (all nixpkgs modules) ─────────────────────────────────────
   services.jellyfin = {
     enable = true;
@@ -139,6 +143,11 @@
     "L+ /var/lib/radarr/config.xml - - - - /var/lib/radarr/.config/Radarr/config.xml"
     "L+ /var/lib/sonarr/config.xml - - - - /var/lib/sonarr/.config/NzbDrone/config.xml"
     "L+ /usr/local/bin/chill_health_probe.py - - - - ${./chill-automation/monitor}/payloads/chill_health_probe.py"
+    # Stable *arr notification paths backed by Nix-store closures. The shell
+    # closure owns every runtime command, so Radarr/Sonarr's restricted PATH
+    # cannot recreate the post-migration /bin/bash/tooling failure.
+    "L+ /usr/local/bin/chill-import-remux.sh - - - - ${importRemux.hook}/bin/chill-import-remux.sh"
+    "L+ /usr/local/bin/fixseek.py - - - - ${importRemux.fixseek}/bin/fixseek.py"
     "L+ /opt/chill/latino-gate/chill_latino_gate.py - - - - ${./chill-automation/monitor}/payloads/chill_latino_gate.py"
     "L+ /usr/local/bin/chill_io_gate.py - - - - ${./chill-automation/io}/chill_io_gate.py"
     "L+ /opt/chill/downloads-gc/chill_downloads_gc.py - - - - ${./chill-automation/gc}/chill_downloads_gc.py"

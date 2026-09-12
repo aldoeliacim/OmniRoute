@@ -4,3 +4,7 @@ result
 # editor/rebuild backups: keep them on disk, never in git
 *.bak
 *.bak-*
+
+# Running the in-repo Python automation tests must not dirty the host config.
+__pycache__/
+*.py[cod]
