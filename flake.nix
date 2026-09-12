@@ -122,6 +122,7 @@
           ./ingress.nix
           ./observ.nix
           ./backup.nix
+          ./capability-lab.nix
           ./hal-compute.nix
           ./hal-voice.nix
           ./hal-realtime.nix
