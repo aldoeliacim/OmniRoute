@@ -121,6 +121,7 @@
           ./retro-station.nix
           ./ingress.nix
           ./observ.nix
+          ./backup.nix
           ./hal-compute.nix
           ./hal-voice.nix
           ./hal-realtime.nix
