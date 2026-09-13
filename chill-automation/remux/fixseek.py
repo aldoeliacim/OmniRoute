@@ -128,36 +128,59 @@ def is_seekable(path: Path | str, *, mkvinfo: str = "mkvinfo") -> bool:
         error_log.close()
 
 
-def stream_hashes(path: Path | str, *, ffmpeg: str = "ffmpeg") -> tuple[tuple[str, str], ...]:
-    """Hash all decoded A/V streams, preserving their order within each type."""
+def stream_hashes(
+    path: Path | str, *, ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe"
+) -> tuple[tuple[str, str], ...]:
+    """Hash complete decoded A/V streams, videos first (including cover art)."""
 
     source = Path(path)
-    output = _run(
-        [
-            ffmpeg,
-            "-v",
-            "error",
-            "-i",
-            str(source),
-            "-map",
-            "0:v?",
-            "-map",
-            "0:a?",
-            "-f",
-            "streamhash",
-            "-hash",
-            "md5",
-            "-",
-        ]
-    ).stdout
-    hashes = tuple(
-        (match.group(1), match.group(2).lower())
-        for line in output.splitlines()
-        if (match := _HASH_LINE.fullmatch(line.strip()))
+    probe = _run(
+        [ffprobe, "-v", "error", "-show_entries", "stream=index,codec_type", "-of", "json", str(source)]
     )
-    if not hashes:
-        raise FixSeekError(f"ffmpeg produced no stream hashes: {source}")
-    return hashes
+    try:
+        streams = json.loads(probe.stdout)["streams"]
+        if probe.stderr.strip() or not isinstance(streams, list):
+            raise ValueError("invalid stream inventory")
+        indices = set()
+        for stream in streams:
+            index = stream["index"]
+            if type(index) is not int or index < 0 or index in indices:
+                raise ValueError("invalid or duplicate stream index")
+            indices.add(index)
+            if not isinstance(stream["codec_type"], str):
+                raise ValueError("invalid stream type")
+    except (ValueError, KeyError, TypeError) as error:
+        raise FixSeekError(f"ffprobe returned an invalid stream inventory: {source}") from error
+
+    ordered = [stream for kind in ("video", "audio") for stream in streams if stream["codec_type"] == kind]
+    if not ordered:
+        raise FixSeekError(f"ffprobe found no A/V streams: {source}")
+
+    # A still attached picture mixed with timed streams can stall ffmpeg's
+    # output scheduling while demux queues grow to EOF. Thread caps alone do
+    # not fix that: decode each stream in its own process, without truncation.
+    hashes = []
+    for stream in ordered:
+        result = _run(
+            [
+                ffmpeg, "-nostdin", "-v", "error", "-xerror", "-threads", "1",
+                "-i", str(source), "-map", f"0:{stream['index']}",
+                "-threads", "1", "-f", "streamhash", "-hash", "md5", "-",
+            ]
+        )
+        lines = result.stdout.splitlines()
+        match = _HASH_LINE.fullmatch(lines[0].strip()) if len(lines) == 1 else None
+        if (
+            result.stderr.strip()
+            or match is None
+            or not lines[0].strip().startswith("0,")
+            or match.group(1) != stream["codec_type"][0]
+        ):
+            raise FixSeekError(
+                f"ffmpeg returned invalid hash output for stream {stream['index']}: {source}"
+            )
+        hashes.append((match.group(1), match.group(2).lower()))
+    return tuple(hashes)
 
 
 _DYNAMIC_TRACK_PROPERTIES = {

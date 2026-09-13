@@ -187,25 +187,38 @@ class DetectionTests(MediaFixture):
         self.assertEqual(0, process.returncode, (stdout, stderr))
 
     def test_stream_hashes_preserve_same_type_track_order(self) -> None:
+        # Real distinct audio tracks: an empty file plus fake ffmpeg output
+        # cannot exercise inventory discovery or actual decoded-track order.
         source = self.tmp / "ordered.mkv"
-        source.touch()
-        fake_ffmpeg = self.tmp / "fake-ffmpeg"
-        first = "1" * 32
-        second = "2" * 32
-        fake_ffmpeg.write_text(
-            textwrap.dedent(
-                f"""\
-                #!{sys.executable}
-                print("0,a,MD5={first}")
-                print("1,a,MD5={second}")
-                """
+        subprocess.run(
+            [
+                "ffmpeg", "-nostdin", "-v", "error",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000",
+                "-t", "2", "-map", "0:a", "-map", "1:a",
+                "-c:a", "pcm_s16le", str(source),
+            ],
+            check=True,
+            timeout=20,
+        )
+        expected = []
+        for index in (0, 1):
+            result = subprocess.run(
+                [
+                    "ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
+                    "-i", str(source), "-map", f"0:{index}",
+                    "-threads", "1", "-f", "md5", "-",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=20,
             )
-        )
-        fake_ffmpeg.chmod(0o755)
-        self.assertEqual(
-            (("a", first), ("a", second)),
-            fixseek.stream_hashes(source, ffmpeg=str(fake_ffmpeg)),
-        )
+            digest = result.stdout.strip().removeprefix("MD5=")
+            self.assertEqual(32, len(digest))
+            expected.append(("a", digest))
+        self.assertNotEqual(expected[0], expected[1])
+        self.assertEqual(tuple(expected), fixseek.stream_hashes(source))
 
     def test_cli_self_test_exercises_a_real_pipe_generated_bad_mkv(self) -> None:
         result = subprocess.run(
