@@ -210,6 +210,27 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _sha256_tree(directory: Path) -> str:
+    """Hash every file a single mkvextract target produced, name included.
+
+    VobSub and other multi-file codecs expand one track into several sidecar
+    files (payload.idx + payload.sub). Hashing only a single assumed filename
+    both crashes and, worse, could silently ignore a companion file, so the
+    digest covers each produced file keyed by its path relative to the target.
+    """
+
+    digest = hashlib.sha256()
+    for child in sorted(
+        (item for item in directory.rglob("*") if item.is_file()),
+        key=lambda item: item.relative_to(directory).as_posix(),
+    ):
+        name = child.relative_to(directory).as_posix().encode("utf-8")
+        digest.update(len(name).to_bytes(8, "big"))
+        digest.update(name)
+        digest.update(bytes.fromhex(_sha256(child)))
+    return digest.hexdigest()
+
+
 def _stable_sha256(
     path: Path,
 ) -> tuple[str, tuple[int, int, int, int, int], bool]:
@@ -324,18 +345,20 @@ def supplemental_manifest(
     with tempfile.TemporaryDirectory(prefix="fixseek-manifest-") as directory:
         temporary = Path(directory)
         non_av = [track for track in tracks if track.get("type") not in {"audio", "video"}]
-        non_av_paths = {
-            track["id"]: temporary / f"track-{track['id']}.bin" for track in non_av
-        }
-        if non_av_paths:
-            _run(
-                [
-                    mkvextract,
-                    str(source),
-                    "tracks",
-                    *(f"{track_id}:{output}" for track_id, output in non_av_paths.items()),
-                ]
-            )
+        non_av_directories: dict[object, Path] = {}
+        extract_targets: list[str] = []
+        for track in non_av:
+            track_directory = temporary / f"track-{track['id']}"
+            track_directory.mkdir()
+            non_av_directories[track["id"]] = track_directory
+            extract_targets.append(f"{track['id']}:{track_directory / 'payload'}")
+        if extract_targets:
+            _run([mkvextract, str(source), "tracks", *extract_targets])
+        for track_id, track_directory in non_av_directories.items():
+            if not any(child.is_file() for child in track_directory.rglob("*")):
+                raise FixSeekError(
+                    f"mkvextract produced no payload for track {track_id}: {source}"
+                )
 
         attachment_paths = {
             attachment["id"]: temporary / f"attachment-{attachment['id']}.bin"
@@ -367,8 +390,8 @@ def supplemental_manifest(
             "segment_uid": properties.get("segment_uid"),
             "tracks": stable_tracks,
             "non_av_content": {
-                str(track_id): _sha256(output)
-                for track_id, output in non_av_paths.items()
+                str(track_id): _sha256_tree(directory)
+                for track_id, directory in non_av_directories.items()
             },
             "attachments": [
                 {
