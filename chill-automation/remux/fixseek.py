@@ -231,6 +231,56 @@ def _sha256_tree(directory: Path) -> str:
     return digest.hexdigest()
 
 
+# Tags that mkvmerge adds or reassigns during a stream-copy remux and that
+# carry no semantic meaning (auto-generated identifiers / derived values).
+_MKVMERGE_CHAPTER_AUTO_TAGS: frozenset[str] = frozenset(
+    {
+        "EditionUID",        # absent in source -> mkvmerge assigns a new one
+        "ChapterUID",        # always reassigned to a new random value
+        "ChapLanguageIETF",  # derived from ChapterLanguage, not in source
+    }
+)
+
+
+def _normalize_chapter_element(elem: ET.Element) -> None:
+    """Strip text/tail whitespace in-place (mkvextract indentation varies)."""
+    elem.text = (elem.text or "").strip() or None
+    elem.tail = (elem.tail or "").strip() or None
+    for child in elem:
+        _normalize_chapter_element(child)
+
+
+def _semantic_chapters_sha256(chapters_file: Path) -> str:
+    """Hash chapter content while ignoring mkvmerge-assigned auto-fields.
+
+    mkvmerge unconditionally assigns new values to ``EditionUID`` and
+    ``ChapterUID`` and injects ``ChapLanguageIETF`` (derived from
+    ``ChapterLanguage``) during any stream-copy remux.  Hashing the raw XML
+    from mkvextract would therefore always mismatch between the source file
+    and the remuxed output even when the actual chapter data is identical.
+
+    This function normalises the XML before hashing by stripping the three
+    auto-assigned / auto-derived elements and collapsing indentation
+    whitespace so mkvextract formatting differences do not affect the digest.
+
+    Real changes (altered timestamps, chapter strings, language codes, added
+    or removed chapters) survive normalisation and are still detected.
+    """
+    tree = ET.parse(chapters_file)
+    root = tree.getroot()
+    _normalize_chapter_element(root)
+    parent_map = {child: parent for parent in root.iter() for child in parent}
+    removals = [
+        (parent_map[elem], elem)
+        for elem in list(root.iter())
+        if elem.tag in _MKVMERGE_CHAPTER_AUTO_TAGS and elem in parent_map
+    ]
+    for parent, elem in removals:
+        parent.remove(elem)
+    canonical = ET.tostring(root, encoding="unicode", xml_declaration=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def _stable_sha256(
     path: Path,
 ) -> tuple[str, tuple[int, int, int, int, int], bool]:
@@ -381,7 +431,7 @@ def supplemental_manifest(
         if identified.get("chapters"):
             chapters_file = temporary / "chapters.xml"
             _run([mkvextract, str(source), "chapters", str(chapters_file)])
-            chapter_hash = _sha256(chapters_file)
+            chapter_hash = _semantic_chapters_sha256(chapters_file)
 
         semantic_tags = _semantic_tags(
             source, mkvextract=mkvextract, temporary=temporary

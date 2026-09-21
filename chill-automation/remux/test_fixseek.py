@@ -248,6 +248,42 @@ class RepairTests(MediaFixture):
         self.assertEqual(fixed_time_ns, after.st_mtime_ns)
         self.assertEqual([], list(self.tmp.glob(".*.fixseek-*.mkv")))
 
+    def test_semantic_chapter_hash_ignores_only_mkvmerge_auto_fields(self) -> None:
+        source = self.tmp / "source-chapters.xml"
+        remuxed = self.tmp / "remuxed-chapters.xml"
+        changed = self.tmp / "changed-chapters.xml"
+        source.write_text(
+            """<?xml version="1.0"?>
+            <Chapters><EditionEntry><EditionFlagDefault>1</EditionFlagDefault>
+            <ChapterAtom><ChapterUID>111</ChapterUID>
+            <ChapterTimeStart>00:00:00.000000000</ChapterTimeStart>
+            <ChapterTimeEnd>00:00:10.000000000</ChapterTimeEnd>
+            <ChapterDisplay><ChapterString>Opening</ChapterString>
+            <ChapterLanguage>eng</ChapterLanguage></ChapterDisplay>
+            </ChapterAtom></EditionEntry></Chapters>"""
+        )
+        remuxed.write_text(
+            """<?xml version="1.0"?>
+            <Chapters>
+              <EditionEntry><EditionFlagDefault>1</EditionFlagDefault>
+                <EditionUID>999</EditionUID>
+                <ChapterAtom><ChapterUID>222</ChapterUID>
+                  <ChapterTimeStart>00:00:00.000000000</ChapterTimeStart>
+                  <ChapterTimeEnd>00:00:10.000000000</ChapterTimeEnd>
+                  <ChapterDisplay><ChapterString>Opening</ChapterString>
+                    <ChapterLanguage>eng</ChapterLanguage>
+                    <ChapLanguageIETF>en</ChapLanguageIETF>
+                  </ChapterDisplay>
+                </ChapterAtom>
+              </EditionEntry>
+            </Chapters>"""
+        )
+        changed.write_text(remuxed.read_text().replace("Opening", "Changed"))
+
+        source_hash = fixseek._semantic_chapters_sha256(source)
+        self.assertEqual(source_hash, fixseek._semantic_chapters_sha256(remuxed))
+        self.assertNotEqual(source_hash, fixseek._semantic_chapters_sha256(changed))
+
     def test_subtitles_attachments_and_av_streams_survive_repair(self) -> None:
         broken = self.make_rich_bad_mkv("rich-bad.mkv")
         before_av = fixseek.stream_hashes(broken)
