@@ -3,6 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixpkgs-prowlarr.url = "github:NixOS/nixpkgs/4975466d324710c576dc11ad614684e6bd8cad8e";
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -18,6 +19,7 @@
     {
       self,
       nixpkgs,
+      nixpkgs-prowlarr,
       disko,
       ...
     }:
@@ -137,6 +139,7 @@
           ./disko.nix
           ./configuration.nix
           ./chill.nix
+          { services.prowlarr.package = nixpkgs-prowlarr.legacyPackages.${system}.prowlarr; }
           ./chill-automation/arr
           ./chill-custom.nix
           ./chill-extra.nix
