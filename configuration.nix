@@ -149,6 +149,20 @@
     };
   };
 
+  # Cold archive receives media with POSIX ACLs from chill. A fresh cloud
+  # pool defaults acltype=off; preserve ACLs for recoverable, byte-faithful moves.
+  systemd.services.cloud-media-acl = {
+    description = "Enable POSIX ACLs on cloud cold archive";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "zfs-mount.service" ];
+    requires = [ "zfs-mount.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${pkgs.zfs}/bin/zfs set acltype=posix cloud";
+    };
+  };
+
   # ── scrubs ────────────────────────────────────────────────────────────────
   # chill previously took 29 DAYS to scrub at stock tunables, which meant the
   # monthly schedule overlapped itself and the pool was effectively never
