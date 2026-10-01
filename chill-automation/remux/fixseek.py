@@ -397,10 +397,20 @@ def _semantic_tags(path: Path, *, mkvextract: str, temporary: Path) -> list[str]
     result: list[str] = []
     for tag in root.findall("Tag"):
         targets = tag.find("Targets")
+        # Matroska TargetTypeValue defaults to 50. mkvmerge omits that
+        # explicit default; retain every other target field and non-default
+        # level so genuine target loss or retargeting still fails integrity.
+        # https://www.matroska.org/technical/elements.html#targettypevalue-element
         target_fields = tuple(
             sorted(
                 (child.tag, child.text or "")
                 for child in (targets if targets is not None else [])
+                if not (
+                    child.tag == "TargetTypeValue"
+                    and (child.text or "").strip() == "50"
+                    and not child.attrib
+                    and not len(child)
+                )
             )
         )
         simple_fields = tuple(
