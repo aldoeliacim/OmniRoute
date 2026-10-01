@@ -280,15 +280,44 @@ def _sha256_tree(directory: Path) -> str:
     return digest.hexdigest()
 
 
-# Tags that mkvmerge adds or reassigns during a stream-copy remux and that
-# carry no semantic meaning (auto-generated identifiers / derived values).
+# Only auto-generated identifiers may be dropped. IETF chapter language tags
+# carry region/script information and MUST NOT be discarded.
 _MKVMERGE_CHAPTER_AUTO_TAGS: frozenset[str] = frozenset(
-    {
-        "EditionUID",        # absent in source -> mkvmerge assigns a new one
-        "ChapterUID",        # always reassigned to a new random value
-        "ChapLanguageIETF",  # derived from ChapterLanguage, not in source
-    }
+    {"EditionUID", "ChapterUID"}
 )
+
+
+def _canonical_chapter_languages(display: ET.Element, *, mkvmerge: str) -> None:
+    """Compare equivalent language spellings without hiding language loss.
+
+    Matroska permits several languages per ChapterDisplay. mkvmerge may add a
+    legacy primary-language counterpart to an existing IETF tag, or vice versa.
+    Keep every full IETF tag; only collapse legacy counterparts whose primary
+    language is already represented. Unmatched legacy languages stay explicit,
+    including contradictory legacy/IETF combinations.
+    """
+    language_tags = {"ChapterLanguage", "ChapLanguageIETF"}
+    children = [child for child in display if child.tag in language_tags]
+    if not children:
+        return
+    # Unknown nested/attributed language fields are not normal Matroska XML;
+    # leave them untouched rather than accidentally erase unsupported metadata.
+    if any(child.attrib or len(child) or not child.text for child in children):
+        return
+    legacy = {
+        _canonical_language_tag(child.text, legacy=None, mkvmerge=mkvmerge).lower()
+        for child in children if child.tag == "ChapterLanguage"
+    }
+    ietf = {
+        _canonical_language_tag(child.text, legacy=None, mkvmerge=mkvmerge).lower()
+        for child in children if child.tag == "ChapLanguageIETF"
+    }
+    primary = {tag.split("-", 1)[0] for tag in ietf}
+    effective = ietf | (legacy - primary)
+    for child in children:
+        display.remove(child)
+    for tag in sorted(effective):
+        ET.SubElement(display, "ChapLanguageIETF").text = tag
 
 
 def _normalize_chapter_element(elem: ET.Element) -> None:
@@ -299,25 +328,20 @@ def _normalize_chapter_element(elem: ET.Element) -> None:
         _normalize_chapter_element(child)
 
 
-def _semantic_chapters_sha256(chapters_file: Path) -> str:
-    """Hash chapter content while ignoring mkvmerge-assigned auto-fields.
+def _semantic_chapters_sha256(
+    chapters_file: Path, *, mkvmerge: str = "mkvmerge"
+) -> str:
+    """Hash chapter structure, text, timing and full language information.
 
-    mkvmerge unconditionally assigns new values to ``EditionUID`` and
-    ``ChapterUID`` and injects ``ChapLanguageIETF`` (derived from
-    ``ChapterLanguage``) during any stream-copy remux.  Hashing the raw XML
-    from mkvextract would therefore always mismatch between the source file
-    and the remuxed output even when the actual chapter data is identical.
-
-    This function normalises the XML before hashing by stripping the three
-    auto-assigned / auto-derived elements and collapsing indentation
-    whitespace so mkvextract formatting differences do not affect the digest.
-
-    Real changes (altered timestamps, chapter strings, language codes, added
-    or removed chapters) survive normalisation and are still detected.
+    Only generated identifiers and equivalent legacy/IETF language spellings
+    are normalized. Region/script subtags, additional languages, contradictory
+    language fields, chapter order and every other chapter field remain covered.
     """
     tree = ET.parse(chapters_file)
     root = tree.getroot()
     _normalize_chapter_element(root)
+    for display in root.iter("ChapterDisplay"):
+        _canonical_chapter_languages(display, mkvmerge=mkvmerge)
     parent_map = {child: parent for parent in root.iter() for child in parent}
     removals = [
         (parent_map[elem], elem)
@@ -488,7 +512,7 @@ def supplemental_manifest(
         if identified.get("chapters"):
             chapters_file = temporary / "chapters.xml"
             _run([mkvextract, str(source), "chapters", str(chapters_file)])
-            chapter_hash = _semantic_chapters_sha256(chapters_file)
+            chapter_hash = _semantic_chapters_sha256(chapters_file, mkvmerge=mkvmerge)
 
         semantic_tags = _semantic_tags(
             source, mkvextract=mkvextract, temporary=temporary
