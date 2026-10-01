@@ -12,6 +12,7 @@ import argparse
 from contextlib import contextmanager
 import ctypes
 import fcntl
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -200,6 +201,54 @@ _STATISTICS_TAGS = {
     "_STATISTICS_WRITING_APP",
     "_STATISTICS_WRITING_DATE_UTC",
 }
+# mkvmerge derives these from the container it writes: ``default_duration`` is
+# recomputed from the track's timestamps and ``content_encoding_algorithms``
+# reports the container-level encoding it chose. Neither describes media or
+# track metadata -- the decoded A/V hashes and the extracted non-A/V payload
+# hashes already cover everything they could conceal -- so a muxer that states
+# them where the source stayed silent must not trip the integrity gate.
+_DERIVED_TRACK_PROPERTIES = {
+    "default_duration",
+    "content_encoding_algorithms",
+}
+
+
+@lru_cache(maxsize=None)
+def _language_index(mkvmerge: str) -> dict[str, str]:
+    """Map every ISO-639 spelling mkvmerge knows to its canonical spelling."""
+
+    index: dict[str, str] = {}
+    for line in _run([mkvmerge, "--list-languages"]).stdout.splitlines():
+        columns = [column.strip().strip("'") for column in line.split("|")]
+        if len(columns) < 4 or not re.fullmatch(r"[a-z]{2,3}", columns[1]):
+            continue
+        for column in columns[1:4]:
+            if re.fullmatch(r"[a-z]{2,3}", column):
+                index.setdefault(column, columns[1])
+    if not index:
+        raise FixSeekError(f"{mkvmerge} --list-languages listed no usable languages")
+    return index
+
+
+def _canonical_language_tag(
+    value: str | None, *, legacy: str | None, mkvmerge: str
+) -> str | None:
+    """Collapse interchangeable ISO-639 spellings into one comparable form.
+
+    mkvmerge records the legacy code in ``language`` and may write either the
+    two- or the three-letter spelling in ``language_ietf`` -- and other muxers
+    do the reverse -- so a plain stream copy can restate ``eng`` as ``en``
+    without changing anything about the track. Compare both spellings in
+    mkvmerge's own canonical spelling while keeping region and script subtags,
+    which carry information the legacy code cannot express.
+    """
+
+    text = value or legacy
+    if not isinstance(text, str) or not text:
+        return text
+    primary, *rest = text.split("-")
+    canonical = _language_index(mkvmerge).get(primary.lower(), primary.lower())
+    return "-".join([canonical, *rest])
 
 
 def _sha256(path: Path) -> str:
@@ -377,12 +426,20 @@ def supplemental_manifest(
             key: value
             for key, value in track_properties.items()
             if key not in _DYNAMIC_TRACK_PROPERTIES
+            and key not in _DERIVED_TRACK_PROPERTIES
             and not key.startswith("tag__statistics_")
         }
-        # mkvmerge materializes the legacy language as an equivalent IETF tag.
-        # Canonicalize that benign addition while still preserving real tags
-        # such as es-MX that carry information beyond the legacy three letters.
-        stable_properties.setdefault("language_ietf", stable_properties.get("language"))
+        # mkvmerge restates the language in an equivalent ISO-639 spelling.
+        # Canonicalize both spellings while still preserving real tags such as
+        # es-MX that carry information beyond the legacy three letters.
+        stable_properties["language"] = _canonical_language_tag(
+            stable_properties.get("language"), legacy=None, mkvmerge=mkvmerge
+        )
+        stable_properties["language_ietf"] = _canonical_language_tag(
+            stable_properties.get("language_ietf"),
+            legacy=stable_properties.get("language"),
+            mkvmerge=mkvmerge,
+        )
         stable_tracks.append(
             {
                 "id": track.get("id"),

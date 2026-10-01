@@ -63,12 +63,22 @@ class MediaFixture(unittest.TestCase):
                 )
         return target
 
-    def make_rich_bad_mkv(self, name: str) -> Path:
+    def make_rich_bad_mkv(self, name: str, *, language: str | None = None) -> Path:
         target = self.tmp / name
         subtitle = self.tmp / "subtitle.srt"
         subtitle.write_text("1\n00:00:00,100 --> 00:00:01,000\nHola mundo\n")
         attachment = self.tmp / "cover.txt"
         attachment.write_text("cover")
+        language_arguments = (
+            []
+            if language is None
+            else [
+                "-metadata:s:a:0",
+                f"language={language}",
+                "-metadata:s:s:0",
+                f"language={language}",
+            ]
+        )
         command = [
             "ffmpeg",
             "-hide_banner",
@@ -100,6 +110,7 @@ class MediaFixture(unittest.TestCase):
             "aac",
             "-c:s",
             "srt",
+            *language_arguments,
             "-attach",
             str(attachment),
             "-metadata:s:t",
@@ -667,6 +678,203 @@ class HookTests(MediaFixture):
             {"radarr_eventtype": "Download", "radarr_moviefile_path": str(invalid)}
         )
         self.assertNotEqual(0, result.returncode)
+
+
+class ManifestCanonicalizationTests(MediaFixture):
+    """A stream copy restates container metadata; only real changes may fail."""
+
+    def identification(self, tracks: list[dict], *, attachments: list[dict] | None = None) -> dict:
+        return {
+            "container": {
+                "recognized": True,
+                "supported": True,
+                "properties": {
+                    "is_providing_timestamps": True,
+                    "segment_uid": "00112233445566778899aabbccddeeff",
+                },
+            },
+            "tracks": tracks,
+            "attachments": [] if attachments is None else attachments,
+            "errors": [],
+        }
+
+    def audio_track(self, **properties: object) -> dict:
+        return {
+            "id": 0,
+            "type": "audio",
+            "codec": "AAC",
+            "properties": {"codec_id": "A_AAC", **properties},
+        }
+
+    def subtitle_track(self, **properties: object) -> dict:
+        return {
+            "id": 1,
+            "type": "subtitles",
+            "codec": "HDMV PGS",
+            "properties": {"codec_id": "S_HDMV/PGS", "track_name": "English", **properties},
+        }
+
+    def write_mkvmerge_stub(self, name: str, payload: dict) -> str:
+        """Fake only the ``-J`` identification; the language table stays real."""
+
+        stub = self.tmp / name
+        stub.write_text(
+            textwrap.dedent(
+                f"""\
+                #!{sys.executable}
+                import json
+                import os
+                import sys
+
+                if "--list-languages" in sys.argv[1:]:
+                    os.execvp("mkvmerge", ["mkvmerge", *sys.argv[1:]])
+                print(json.dumps({payload!r}))
+                """
+            )
+        )
+        stub.chmod(0o755)
+        return str(stub)
+
+    def real_substrate(self) -> Path:
+        """A real Matroska file the manifest can extract from, reused verbatim."""
+
+        if not hasattr(self, "_substrate"):
+            self._substrate = self.make_rich_bad_mkv("substrate.mkv")
+        return self._substrate
+
+    def test_repair_accepts_a_real_remux_that_only_restates_the_language(self) -> None:
+        broken = self.make_rich_bad_mkv("rich-bad.mkv", language="eng")
+        self.assertFalse(fixseek.is_seekable(broken))
+
+        self.assertEqual("repaired", fixseek.repair(broken))
+
+        self.assertTrue(fixseek.is_seekable(broken))
+
+    def test_remux_restating_an_equivalent_language_keeps_the_manifest_equal(self) -> None:
+        source = self.make_rich_bad_mkv("rich-bad.mkv", language="eng")
+        before = fixseek.supplemental_manifest(source)
+        remuxed = self.tmp / "remuxed.mkv"
+        subprocess.run(
+            [
+                "mkvmerge",
+                "-q",
+                "--segment-uid",
+                before["segment_uid"],
+                "-o",
+                str(remuxed),
+                str(source),
+            ],
+            check=True,
+        )
+
+        self.assertEqual(before, fixseek.supplemental_manifest(remuxed))
+
+    def test_muxer_derived_container_properties_are_not_a_mismatch(self) -> None:
+        before = self.write_mkvmerge_stub(
+            "before-mkvmerge",
+            self.identification([self.audio_track(language="eng", default_track=True)]),
+        )
+        after = self.write_mkvmerge_stub(
+            "after-mkvmerge",
+            self.identification(
+                [
+                    self.audio_track(
+                        language="eng",
+                        language_ietf="en",
+                        default_track=True,
+                        default_duration=21333333,
+                    )
+                ]
+            ),
+        )
+
+        source = self.real_substrate()
+        self.assertEqual(
+            fixseek.supplemental_manifest(source, mkvmerge=before, mkvextract="mkvextract"),
+            fixseek.supplemental_manifest(source, mkvmerge=after, mkvextract="mkvextract"),
+        )
+
+    def test_content_encoding_report_is_not_a_mismatch(self) -> None:
+        before = self.write_mkvmerge_stub(
+            "before-mkvmerge", self.identification([self.subtitle_track(language="eng")])
+        )
+        after = self.write_mkvmerge_stub(
+            "after-mkvmerge",
+            self.identification(
+                [
+                    self.subtitle_track(
+                        language="eng",
+                        language_ietf="en",
+                        content_encoding_algorithms="0",
+                    )
+                ]
+            ),
+        )
+
+        source = self.real_substrate()
+        self.assertEqual(
+            fixseek.supplemental_manifest(source, mkvmerge=before, mkvextract="mkvextract"),
+            fixseek.supplemental_manifest(source, mkvmerge=after, mkvextract="mkvextract"),
+        )
+
+    def test_a_different_language_is_still_a_mismatch(self) -> None:
+        before = self.write_mkvmerge_stub(
+            "before-mkvmerge",
+            self.identification([self.audio_track(language="eng", language_ietf="en")]),
+        )
+        after = self.write_mkvmerge_stub(
+            "after-mkvmerge",
+            self.identification([self.audio_track(language="fre", language_ietf="fr")]),
+        )
+
+        source = self.real_substrate()
+        self.assertNotEqual(
+            fixseek.supplemental_manifest(source, mkvmerge=before, mkvextract="mkvextract"),
+            fixseek.supplemental_manifest(source, mkvmerge=after, mkvextract="mkvextract"),
+        )
+
+    def test_losing_a_region_subtag_is_still_a_mismatch(self) -> None:
+        before = self.write_mkvmerge_stub(
+            "before-mkvmerge",
+            self.identification([self.audio_track(language="spa", language_ietf="es-MX")]),
+        )
+        after = self.write_mkvmerge_stub(
+            "after-mkvmerge",
+            self.identification([self.audio_track(language="spa", language_ietf="es")]),
+        )
+
+        source = self.real_substrate()
+        self.assertNotEqual(
+            fixseek.supplemental_manifest(source, mkvmerge=before, mkvextract="mkvextract"),
+            fixseek.supplemental_manifest(source, mkvmerge=after, mkvextract="mkvextract"),
+        )
+
+    def test_changed_disposition_is_still_a_mismatch(self) -> None:
+        before = self.write_mkvmerge_stub(
+            "before-mkvmerge",
+            self.identification([self.subtitle_track(default_track=False, forced_track=False)]),
+        )
+        after = self.write_mkvmerge_stub(
+            "after-mkvmerge",
+            self.identification([self.subtitle_track(default_track=True, forced_track=False)]),
+        )
+
+        source = self.real_substrate()
+        self.assertNotEqual(
+            fixseek.supplemental_manifest(source, mkvmerge=before, mkvextract="mkvextract"),
+            fixseek.supplemental_manifest(source, mkvmerge=after, mkvextract="mkvextract"),
+        )
+
+    def test_canonical_language_tag_maps_both_iso639_spellings(self) -> None:
+        canonical = lambda value, legacy: fixseek._canonical_language_tag(  # noqa: E731
+            value, legacy=legacy, mkvmerge="mkvmerge"
+        )
+        self.assertEqual("eng", canonical("en", None))
+        self.assertEqual("eng", canonical("eng", None))
+        self.assertEqual("eng", canonical(None, "en"))
+        self.assertEqual("spa-MX", canonical("es-MX", "spa"))
+        self.assertEqual("und", canonical(None, "und"))
+        self.assertIsNone(canonical(None, None))
 
 
 if __name__ == "__main__":
