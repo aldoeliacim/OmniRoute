@@ -12,6 +12,31 @@
     builtins.elem (lib.getName pkg) [
       "mongodb"
       "xone-dongle-firmware"
+      # libretro cores whose upstream licenses are non-commercial or
+      # unfreeRedistributable (MAME's own license, the SNES9x and
+      # Genesis-Plus-GX non-commercial clauses, etc.). retro-station.nix
+      # installs EVERY libretro core; without these entries the whole
+      # retroarch derivation refuses to evaluate and ES-DE loses all libretro
+      # systems at once. Enumerated by name on purpose — a blanket
+      # allowUnfree here would silently green-light unfree packages host-wide.
+      # Derived from the locked nixpkgs, not guessed: these are exactly the
+      # cores whose meta.license has free = false.
+      "libretro-fbalpha2012"
+      "libretro-fbneo"
+      "libretro-fmsx"
+      "libretro-genesis-plus-gx"
+      "libretro-mame2000"
+      "libretro-mame2003"
+      "libretro-mame2003-plus"
+      "libretro-mame2010"
+      "libretro-mame2015"
+      "libretro-opera"
+      "libretro-picodrive"
+      "libretro-snes9x"
+      "libretro-snes9x2002"
+      "libretro-snes9x2005"
+      "libretro-snes9x2005-plus"
+      "libretro-snes9x2010"
     ];
 
   # ── boot ──────────────────────────────────────────────────────────────────
