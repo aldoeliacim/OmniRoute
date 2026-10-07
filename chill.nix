@@ -140,6 +140,11 @@ in
     # only these two directories; setgid shares new downloads with the arrs.
     "d /downloads/qbt 2770 qbittorrent chill -"
     "d /downloads/qbt/incomplete 2770 qbittorrent chill -"
+    # Radarr and Sonarr each keep a recycle bin under one shared root. Sonarr
+    # created shows/ itself; movies/ never existed, so Radarr's daily cleanup
+    # threw DirectoryNotFoundException and its health check reported it as
+    # unwritable. Setgid keeps both arrs in the chill group.
+    "d /chill/recycling-bin/movies 2775 radarr chill -"
     # Compatibility paths resolve to the same live configs read by the daemons.
     "L+ /var/lib/radarr/config.xml - - - - /var/lib/radarr/.config/Radarr/config.xml"
     "L+ /var/lib/sonarr/config.xml - - - - /var/lib/sonarr/.config/NzbDrone/config.xml"
