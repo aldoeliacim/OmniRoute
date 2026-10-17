@@ -5,7 +5,10 @@
 The GPU monitor cannot reboot the host. It runs as `jellyfin` with only
 `CAP_SYSLOG`, no `CAP_SYS_BOOT`, no Unix-domain sockets to the system manager,
 read-only kernel controls, private devices and a denied `@reboot` syscall group.
-Production NixOS assertions reject weakening those restrictions. This is an OS
+Production NixOS assertions reject weakening those restrictions, replacing the
+executable, adding privileged helpers or delegating reboot to service/timer
+failure/success/rate-limit actions. The timer can target only its own guard.
+This is an OS
 boundary, not a convention asking a privileged shell script to behave.
 
 A confirmed Arc failure changes only Jellyfin's `HardwareAccelerationType` to
@@ -60,7 +63,7 @@ Automated evidence:
   idempotency, failed/readback writes, lost acknowledgements and resource cleanup.
   This suite is part of the mandatory `chill-automation` system-closure gate.
 - `python3 tests/test-gpu-containment.py "$PWD"`: safe production evaluation plus
-  nine deliberately weakened configurations, all rejected by real assertions.
+  a matrix of deliberately weakened configurations, all rejected by real assertions.
 - Disposable behavioral mutants were rejected for missed faults, false alarms,
   claiming success without readback and selecting a GPU in the software path.
 - A live transient unit with the same sandbox denied Unix-domain socket creation,

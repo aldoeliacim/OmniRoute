@@ -1,6 +1,25 @@
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
-  guard = config.systemd.services.xe-gpu-watchdog.serviceConfig;
+  monitor = config.systemd.services.xe-gpu-watchdog;
+  guard = monitor.serviceConfig;
+  timer = config.systemd.timers.xe-gpu-watchdog;
+  noManagerActions =
+    unit:
+    lib.all (name: (unit.${name} or "none") == "none") [
+      "FailureAction"
+      "SuccessAction"
+      "StartLimitAction"
+    ]
+    && lib.all (name: (unit.${name} or "") == "") [
+      "OnFailure"
+      "OnSuccess"
+    ];
+  command = "${pkgs.python3}/bin/python3 ${./chill-automation/gpu/gpu_failover.py} --dmesg ${pkgs.util-linux}/bin/dmesg";
 in
 {
   # Contain the known GPU fault; restoring acceleration needs operator validation.
@@ -16,7 +35,21 @@ in
         && guard.NoNewPrivileges
         && guard.ProtectSystem == "strict"
         && guard.ProtectKernelTunables
-        && guard.PrivateDevices;
+        && guard.PrivateDevices
+        && guard.ExecStart == command
+        && monitor.onFailure == [ ]
+        && monitor.onSuccess == [ ]
+        && noManagerActions monitor.unitConfig
+        && noManagerActions timer.unitConfig
+        && (timer.timerConfig.Unit or "xe-gpu-watchdog.service") == "xe-gpu-watchdog.service"
+        && lib.all (name: !(builtins.hasAttr name guard)) [
+          "ExecCondition"
+          "ExecStartPre"
+          "ExecStartPost"
+          "ExecReload"
+          "ExecStop"
+          "ExecStopPost"
+        ];
       message = "GPU failover must be unable to reboot the host or control GPU devices";
     }
   ];
@@ -27,7 +60,7 @@ in
     serviceConfig = {
       Type = "oneshot";
       User = "jellyfin";
-      ExecStart = "${pkgs.python3}/bin/python3 ${./chill-automation/gpu/gpu_failover.py} --dmesg ${pkgs.util-linux}/bin/dmesg";
+      ExecStart = command;
       StateDirectory = "chill-gpu-failover";
       StateDirectoryMode = "0700";
       UMask = "0077";
