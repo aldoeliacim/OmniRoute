@@ -50,6 +50,17 @@ deadnix, automation and real remux gates. Do not disable any of these gates.
    Keep the old generation for rollback. Never run `zpool upgrade` during this
    procedure: pool feature changes would compromise rollback compatibility.
 
+## GPU failure must not trigger a whole-host outage
+
+`gpu-watchdog.nix` now contains the known fault with verified Jellyfin CPU
+failover instead of requesting a host reboot. Its sandbox prohibits host reboot
+mechanisms and production assertions reject weakening that isolation. A live
+negative-control exercise verified four native software HLS streams while GPU
+access was denied, without restarting Jellyfin or the host. Read
+[GPU-FAULT-CONTAINMENT.md](GPU-FAULT-CONTAINMENT.md) for the exact scope, explicit
+failure-replay procedure and limits. The guarded hardware **trial** rollback is
+separate and remains inactive unless explicitly armed.
+
 ## Verification and limits
 
 Verified after booting this stack: BCM57416 link up at 1 Gbit/s; all four pools

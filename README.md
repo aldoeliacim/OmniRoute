@@ -128,8 +128,8 @@ chown 956:956 /downloads/qbt        # uid 956 = qbittorrent
 The `Chill stack health monitor` cron already detects a non-`ONLINE` scratch and
 now emits this runbook inline with the alert.
 
-⚠️ **`chill` is at 88%**, past ZFS's ~80% performance cliff. It'll get slow before
-it gets full.
+Capacity readings and their measurement date are listed in §9. Treat media and
+download capacity separately; do not delete library content to hide pressure.
 
 **Snapshots run automatically** (frequent/hourly/daily/weekly timers), but only on
 datasets tagged `com.sun:auto-snapshot=true` — currently `rpool/home` and
@@ -190,7 +190,7 @@ understand one subsystem.
 | `arena101.nix` | arena101 |
 | `host-services.nix` | samba, postfix, fail2ban, smartd, ddclient |
 | `services.nix` | incus, immich, cockpit, prometheus |
-| `gpu-watchdog.nix` | last-resort host reboot on an Arc GT-reset storm |
+| `gpu-watchdog.nix` | verified Jellyfin CPU failover; sandbox denies host reboot |
 | `hardware-platform.nix` | coherent kernel/ZFS/firmware pin, production compatibility assertions and guarded trial rollback |
 | `flake.nix` | pins nixpkgs + imports everything |
 
@@ -446,11 +446,13 @@ machine; an uncommitted change is an undocumented one.
 - **`/etc/nginx-migrated/`** is imperative debt, see §6.
 - **`systemctl cat`, not `cat /etc/systemd/…`** — units live in `/nix/store`.
 - **A rebuild won't re-run `tailscale up`** (see §4).
-- **The GPU watchdog reboots the whole host** if the `xe` driver enters a GT reset
-  storm — checked every 60s, with a graceful reboot. Check
-  `journalctl -t xe-gpu-watchdog` for the actual decision; unit-only logs can
-  omit the logger-tagged event. It remains a last-resort recovery mechanism,
-  not the driver fix. See [the hardware stack](HARDWARE-STACK.md).
+- **The GPU monitor cannot reboot the host.** A confirmed Arc wedge/reset storm
+  switches Jellyfin to verified CPU encoding without restarting the server.
+  Privilege, socket and syscall restrictions enforce that boundary; production
+  assertions prevent weakening it. Four simultaneous native CPU HLS streams
+  passed with GPU access deliberately denied. Existing poisoned streams may
+  need a retry. See [fault containment and its exact limits](GPU-FAULT-CONTAINMENT.md)
+  and [the separate driver-stack correction](HARDWARE-STACK.md).
 - **`/chill` at 96% and `/downloads` at 94%** (2026-10-16 `df`) — capacity needs a separate archive/expansion decision; do not silently delete media.
 - **ECC**: rasdaemon held 13,856 corrected events as of 2026-10-16; these are
   cumulative, not per-boot counts. The latest recorded event preceded the 7.2

@@ -63,6 +63,8 @@
               python3 -W error::ResourceWarning -m unittest discover -s automation/contracts -v
               python3 -W error::ResourceWarning -m unittest discover -s automation/gc -v
               python3 -W error::ResourceWarning -m unittest discover -s automation/io -v
+              cp ${./gpu-watchdog.nix} gpu-watchdog.nix
+              python3 -W error::ResourceWarning -m unittest discover -s automation/gpu -v
               python3 -W error::ResourceWarning -m unittest discover -s automation/remux -v
               bash automation/monitor/tests/run.sh
               python3 automation/monitor/payloads/chill_latino_gate.py --self-test
