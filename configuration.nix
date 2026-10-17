@@ -40,45 +40,9 @@
     ];
 
   # ── boot ──────────────────────────────────────────────────────────────────
-  # Kernel 6.18 — the newest kernel ZFS 2.4.3 actually builds against.
-  #
-  # Verified in the locked nixpkgs, not assumed: linux_7_0 and linux_6_19 are
-  # REMOVED (EOL upstream); zfs_2_4 and zfs_unstable both report broken=1 for
-  # 7.1 and 7.2, because both pin the `zfs-2.4.3` tag whose META says
-  # Linux-Maximum: 7.0.
-  #
-  # `enableUnsupportedExperimentalKernel` exists in generic.nix but is NOT
-  # reachable from here: it is a parameter of the inner builder, passed as a
-  # second positional argument by 2_4.nix, so neither `.override` nor
-  # callPackage threads it through — both still yield broken=1 (tested).
-  # `overrideAttrs` on meta.broken would only hide the flag without passing
-  # --enable-linux-experimental, which is worse than not doing it.
-  #
-  # WHAT 6.18 COSTS, measured rather than guessed: bmg_desc gains has_flat_ccs
-  # and the BATTLEMAGE_G21 subplatform after 6.18. Grepping the whole xe driver
-  # at v7.1, BATTLEMAGE_G21 appears in exactly two places — its own definition,
-  # and one branch in xe_hwmon.c adjusting a PCIe temperature-sensor bitfield
-  # offset. Nothing in xe_gt, xe_guc, xe_display, workarounds or tuning. The
-  # card (0xE20B) is in INTEL_BMG_IDS at 6.18 and XE_BATTLEMAGE exists, so
-  # transcode, Vulkan and compute all work. Flat CCS is a real loss, but it is
-  # an allocation-efficiency feature, not a functional gate.
-  #
-  # Kernel 6.12 LTS — NOT 6.18, and the reason is measured, not preference:
-  # on 6.18.45 the BCM57416's bnxt_en driver fails `bnxt_alloc_mem err:
-  # ffffffea` (-EINVAL) on BOTH ports the moment ANY config brings the link
-  # up — verified identical across three separate journald boots on this
-  # exact machine, with a plain-DHCP config (so it is not the bridge). The
-  # NIC works on Proxmox's 7.0.14 kernel, so the regression window is
-  # 6.18 ≤ bug < 7.0. ZFS 2.4.3 builds against 6.12 (broken="" verified) but
-  # caps below 7.1, so 6.12 is the newest kernel where BOTH the NIC and ZFS
-  # work today.
-  #
-  # COST: the Arc B580's bmg_desc in 6.12 is a stub (no has_flat_ccs, no G21,
-  # no thermal mailbox). Acceptable: the GPU consumer (dionysus/Jellyfin) is
-  # not migrated yet. When nixpkgs ZFS supports 7.1+, one-line bump fixes the
-  # GPU fully AND clears the bnxt window. The ZFS module asserts kernel
-  # compatibility, so a premature bump fails the BUILD, never the boot.
-  boot.kernelPackages = pkgs.linuxPackages_6_12;
+  # Hardware kernel/ZFS/firmware pins and their compatibility assertions live
+  # together in hardware-platform.nix. Do not restore the old 6.12 workaround:
+  # it avoids the 6.18 bnxt_en regression but repeatedly wedges Battlemage.
 
   boot = {
     loader.systemd-boot.enable = true;
@@ -90,8 +54,6 @@
 
   boot = {
     supportedFilesystems = [ "zfs" ];
-
-    zfs.package = pkgs.zfs_2_4;
 
     zfs.forceImportRoot = false;
   };

@@ -3,6 +3,8 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # Hardware-only update: keep every application on the original nixpkgs pin.
+    nixpkgs-hardware.url = "github:NixOS/nixpkgs/55bfb4d7437bd4e09ab7cba58a43bd68eb310044";
     nixpkgs-prowlarr.url = "github:NixOS/nixpkgs/4975466d324710c576dc11ad614684e6bd8cad8e";
     disko = {
       url = "github:nix-community/disko";
@@ -20,12 +22,14 @@
       self,
       nixpkgs,
       nixpkgs-prowlarr,
+      nixpkgs-hardware,
       disko,
       ...
     }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+      hardwarePkgs = nixpkgs-hardware.legacyPackages.${system};
       inherit (nixpkgs) lib;
       importRemux = import ./chill-automation/remux/package.nix { inherit pkgs lib; };
     in
@@ -54,7 +58,7 @@
               chmod -R u+w automation
               # The flake source contains tracked payloads, including nested ones.
               find automation -type f -name '*.sh' -print0 | xargs -0 -r shellcheck
-              shellcheck ${./check-gate-test.sh}
+              shellcheck ${./check-gate-test.sh} ${./tests/test-gpu-platform.sh}
               export PYTHONDONTWRITEBYTECODE=1
               python3 -W error::ResourceWarning -m unittest discover -s automation/contracts -v
               python3 -W error::ResourceWarning -m unittest discover -s automation/gc -v
@@ -133,11 +137,13 @@
 
       nixosConfigurations.huitecoya = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
+        specialArgs = { inherit hardwarePkgs; };
         modules = [
           { system.extraDependencies = builtins.attrValues self.checks.${system}; }
           disko.nixosModules.disko
           ./disko.nix
           ./configuration.nix
+          ./hardware-platform.nix
           ./chill.nix
           { services.prowlarr.package = nixpkgs-prowlarr.legacyPackages.${system}.prowlarr; }
           ./chill-automation/arr
