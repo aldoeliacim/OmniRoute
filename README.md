@@ -48,7 +48,7 @@ disks and you rebuild this exact machine from that repo plus the ZFS data.
 | RAM | **251 GB** |
 | GPU | **Intel Arc B580** (Battlemage) — Jellyfin transcode + voice models |
 | Board | ASRock Rack **ROMED8-2T** |
-| OS | **NixOS 26.11 (Zokor)**, kernel 6.12.104 |
+| OS | **NixOS 26.11 (Zokor)**, kernel 7.2.10 / ZFS 2.4.4 |
 
 The old PVE box was a Xeon E5-2680 v4 / 94 GB / RX 580. That hardware is now
 **Tania's PC** (`alheli`). The RX 580 is gone, so any `amdgpu` procedure you
@@ -56,7 +56,11 @@ remember is dead — this box is `xe` (Intel).
 
 **BMC/IPMI at `192.168.1.9` does not work from the host.** NC-SI sideband shares
 the same BCM57416 LOM as `lan0` and the dedicated IPMI port is uncabled, so the
-host can't reach its own BMC. Out-of-band access goes through **`eliacim`**.
+host can't reach its own BMC. Use **`eliacim`** as the LAN peer, but verify its
+route is actually Ethernet, not an accepted Tailscale subnet route. On the
+latest check even a temporary direct host route did not restore BMC networking;
+KCS worked but network access must not be assumed. See [hardware trial
+procedure and verified limits](HARDWARE-STACK.md).
 
 ---
 
@@ -186,13 +190,14 @@ understand one subsystem.
 | `arena101.nix` | arena101 |
 | `host-services.nix` | samba, postfix, fail2ban, smartd, ddclient |
 | `services.nix` | incus, immich, cockpit, prometheus |
-| `gpu-watchdog.nix` | reboots the host on an Arc GT-reset storm |
+| `gpu-watchdog.nix` | last-resort host reboot on an Arc GT-reset storm |
+| `hardware-platform.nix` | coherent kernel/ZFS/firmware pin, production compatibility assertions and guarded trial rollback |
 | `flake.nix` | pins nixpkgs + imports everything |
 
-**Why a pinned second nixpkgs?** `nixpkgs-esde` pins an old tree purely for
-`es-de` (retro-station), which current nixpkgs removed over freeimage CVEs.
-Vendoring just the recipe failed — it needed contemporary private headers — so the
-whole tree is pinned, isolated to that one package.
+**Why additional nixpkgs inputs?** `nixpkgs-hardware` supplies only the supported
+kernel/ZFS/firmware combination; applications keep their original package pin.
+`nixpkgs-prowlarr` isolates the existing Prowlarr package pin. ES-DE uses its
+upstream AppImage rather than a separate historical nixpkgs tree.
 
 ---
 
@@ -442,11 +447,15 @@ machine; an uncommitted change is an undocumented one.
 - **`systemctl cat`, not `cat /etc/systemd/…`** — units live in `/nix/store`.
 - **A rebuild won't re-run `tailscale up`** (see §4).
 - **The GPU watchdog reboots the whole host** if the `xe` driver enters a GT reset
-  storm — checked every 60s, `reboot -ff`. If the box reboots unexpectedly, check
-  `journalctl -u xe-gpu-watchdog` before blaming hardware.
-- **`chill` at 88%** — plan an eviction pass.
-- **ECC**: ~281 corrected errors per boot on the A1 rank, UE=0. The A1↔B1 DIMM
-  swap test still needs a physical visit.
+  storm — checked every 60s, with a graceful reboot. Check
+  `journalctl -t xe-gpu-watchdog` for the actual decision; unit-only logs can
+  omit the logger-tagged event. It remains a last-resort recovery mechanism,
+  not the driver fix. See [the hardware stack](HARDWARE-STACK.md).
+- **`/chill` at 96% and `/downloads` at 94%** (2026-10-16 `df`) — capacity needs a separate archive/expansion decision; do not silently delete media.
+- **ECC**: rasdaemon held 13,856 corrected events as of 2026-10-16; these are
+  cumulative, not per-boot counts. The latest recorded event preceded the 7.2
+  trial boot. Historical A1 faults still require physical DIMM validation, and
+  the BMC SEL is full: do not interpret its old last event as clean hardware.
 
 ---
 

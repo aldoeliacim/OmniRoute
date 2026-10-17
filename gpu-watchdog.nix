@@ -1,10 +1,9 @@
 { pkgs, ... }:
-# Auto-recover the Arc B580 when its xe driver falls into an unrecoverable GT
-# reset storm (see configuration.nix kernel note: 6.12 is the newest kernel the
-# NIC+ZFS constraint allows, and its Battlemage xe support is a stub). Observed
-# 2026-08-29: the idle GPU wedged, xe looped "GT0/GT1: trying reset" ~8.5M times,
-# and unbind/rebind/FLR all failed — only a full reboot cleared it. Nothing
-# caught it, so the box sat half-hung until noticed. This does the noticing.
+# Last-resort recovery if the Arc B580 ever enters another unrecoverable GT
+# reset storm. The supported kernel/ZFS/firmware stack is now selected in
+# hardware-platform.nix; this watchdog is NOT the driver fix. On the former
+# 6.12 stack, an idle GPU wedged and looped "trying reset" millions of times;
+# unbind/rebind/FLR failed and only a host reboot restored service.
 #
 # Detection reads the kernel ring buffer (dmesg), NOT journald: during the storm
 # journald rate-limits the kernel spam, so a journalctl count under-reads. We
