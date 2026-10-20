@@ -299,17 +299,27 @@ in
       # not permitted" and the deploy exited 23. Take ownership of the tree the
       # runner actually syncs into and builds in.
       #
-      # `var` is split deliberately, and the two halves are owned by different
-      # accounts on purpose:
-      #   var/build     a build cache -- tsc writes declarations there and
-      #                 cargo writes artifacts there, so it belongs to the
-      #                 runner that runs the build. Leaving it with the
-      #                 service account made `tsc -b` fail with EACCES on
-      #                 var/build/tsc.
-      #   var/arena101.db  the live SQLite database, owned by the service
-      #                 account that opens it through /etc/arena101.env.
+      # `var` is split, and each half belongs to the account that uses it:
+      #   var/build        a build cache -- tsc writes declarations there and
+      #                    cargo writes artifacts there, so it belongs to the
+      #                    runner that runs the build. Leaving it with the
+      #                    service account made `tsc -b` fail with EACCES
+      #                    on var/build/tsc.
+      #   var/arena101.db  the live SQLite database. It belongs to the service
+      #                    account (983:977) that opens it through
+      #                    /etc/arena101.env, AND SO DOES THE var DIRECTORY
+      #                    ITSELF: SQLite has to create arena101.db-wal and
+      #                    arena101.db-shm next to the database, and it
+      #                    cannot if it cannot write the directory. Sweeping
+      #                    var into the runner's ownership made every guest
+      #                    login fail with "attempt to write a readonly
+      #                    database" (code 1544).
       if [ -d /opt/arena101 ]; then
         chown -R 1001:users /opt/arena101 2>/dev/null || true
+      fi
+      if [ -d /opt/arena101/var ]; then
+        chown 983:977 /opt/arena101/var 2>/dev/null || true
+        chmod 775 /opt/arena101/var 2>/dev/null || true
       fi
       if [ -d /opt/arena101/var/build ]; then
         chown -R 1001:users /opt/arena101/var/build 2>/dev/null || true
@@ -317,6 +327,7 @@ in
       fi
       if [ -f /opt/arena101/var/arena101.db ]; then
         chown 983:977 /opt/arena101/var/arena101.db 2>/dev/null || true
+        chmod 664 /opt/arena101/var/arena101.db 2>/dev/null || true
       fi
     '';
   };
