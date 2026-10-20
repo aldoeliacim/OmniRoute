@@ -58,10 +58,6 @@ let
   # so the runner user cannot read it in place).
   toolsDir = "/opt/arena101-ci-tools";
 
-  # GitHub's own svc.sh installs a unit named exactly this on Linux; we
-  # declare it here instead so the runner is supervised by systemd from the
-  # start rather than by a file svc.sh drops into the store-backed /etc.
-  unitName = "actions.runner.aldoeliacim-Arena101.arena101-prod";
 in
 {
   users.users.arenaprod = {
