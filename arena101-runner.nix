@@ -181,6 +181,32 @@ in
         "/opt/arena101"
       ];
 
+      # Hardening. The runner only needs its own home, the app tree and
+      # outbound network (to talk to GitHub and fetch deps).
+      #
+      # ProtectSystem=strict makes the whole filesystem read-only except
+      # the ReadWritePaths above, so a compromised step cannot modify
+      # /nix/store, /etc or the system binaries.
+      ProtectSystem = "strict";
+      # ProtectHome=read-only keeps the runner out of the rest of /home
+      # (notably /home/aldo, mode 700, which holds the pinned toolchain
+      # sources and other private material). Its own home is re-opened for
+      # writing by ReadWritePaths.
+      ProtectHome = "read-only";
+      PrivateTmp = true;
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectControlGroups = true;
+      RestrictSUIDSGID = true;
+      LockPersonality = true;
+      # NOTE: NoNewPrivileges is deliberately NOT set. The runner needs
+      # `sudo -n /bin/systemctl restart arena101.service`, and sudo
+      # escalates via the setuid bit -- NoNewPrivileges makes setuid
+      # binaries stop granting privileges, which would break the restart
+      # step in the deploy-backend job.
+      # RestrictSUIDSGID only denies CREATING suid/sgid files; it does not
+      # stop the runner from USING the setuid sudo binary.
+
       Restart = "on-failure";
       RestartSec = 10;
       StartLimitIntervalSec = 300;
@@ -230,18 +256,24 @@ in
       #
       # var/ is excluded: it holds the live SQLite database and the deploy
       # rsync excludes it, so the runner never writes there.
+      #
+      # The ACLs are applied by NUMERIC uid, not by name. NixOS creates
+      # users from tmpfiles during activation, which can run AFTER these
+      # activation snippets -- a name-based `setfacl -m u:arenaprod:...`
+      # then fails silently and the runner cannot publish. Uids are stable
+      # and pinned in users.users.arenaprod below.
       setfacl_bin=${pkgs.acl}/bin/setfacl
       for d in /opt/arena101 /opt/arena101/web /opt/arena101/web/dist; do
         if [ -d "$d" ]; then
-          $setfacl_bin -m u:arenaprod:rwx "$d" 2>/dev/null || true
-          $setfacl_bin -m u:arena101:r-x "$d" 2>/dev/null || true
-          $setfacl_bin -d -m u:arenaprod:rwx "$d" 2>/dev/null || true
-          $setfacl_bin -d -m u:arena101:r-x "$d" 2>/dev/null || true
+          $setfacl_bin -m u:1001:rwx "$d" 2>/dev/null || true
+          $setfacl_bin -m u:983:r-x "$d" 2>/dev/null || true
+          $setfacl_bin -d -m u:1001:rwx "$d" 2>/dev/null || true
+          $setfacl_bin -d -m u:983:r-x "$d" 2>/dev/null || true
         fi
       done
       if [ -d /opt/arena101 ]; then
         find /opt/arena101 -path /opt/arena101/var -prune -o -print0 \
-          | xargs -0 -r $setfacl_bin -m u:arenaprod:rwx 2>/dev/null || true
+          | xargs -0 -r $setfacl_bin -m u:1001:rwx 2>/dev/null || true
       fi
     '';
   };
