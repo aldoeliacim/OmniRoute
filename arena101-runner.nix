@@ -122,12 +122,18 @@ in
         {
           # Restart the gateway after a deploy.
           command = "/bin/systemctl restart arena101.service";
-          options = [ "NOPASSWD" "NOSETENV" ];
+          options = [
+            "NOPASSWD"
+            "NOSETENV"
+          ];
         }
         {
           # Read-only health check.
           command = "/bin/systemctl is-active arena101.service";
-          options = [ "NOPASSWD" "NOSETENV" ];
+          options = [
+            "NOPASSWD"
+            "NOSETENV"
+          ];
         }
       ];
     }
