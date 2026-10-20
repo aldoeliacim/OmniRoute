@@ -50,8 +50,11 @@ let
   icuLib = "${pkgs.icu}/lib";
   gccLib = "${pkgs.gcc.cc.lib}/lib";
   opensslLib = "${pkgs.openssl.out}/lib";
+  # libSystem.IO.Compression.Native.so links libz.so.1, and the runner's own
+  # configuration pre-flight refuses to start when it cannot resolve it.
+  zlibLib = "${pkgs.zlib.out}/lib";
 
-  runnerLibPath = "${icuLib}:${gccLib}:${opensslLib}";
+  runnerLibPath = "${icuLib}:${gccLib}:${opensslLib}:${zlibLib}";
 
   # Pinned CI toolchain, world-readable, copied out of /home/aldo (mode 700,
   # so the runner user cannot read it in place).
@@ -112,6 +115,16 @@ in
   # environment.etc.
   security.sudo.extraConfig = "@includedir /etc/sudoers.d";
 
+  # The Actions runner's own scripts carry a `#!/bin/bash` shebang and re-exec
+  # themselves, so the loader has to find bash at that exact path. NixOS ships
+  # /bin/sh but not /bin/bash, and /bin is not managed by environment.etc, so
+  # link it the same way NixOS links /bin/sh.
+  system.activationScripts.arena101RunnerBash = ''
+    mkdir -p /bin
+    ln -sfn "${pkgs.bash}/bin/bash" /bin/.bash.tmp
+    mv -Tf /bin/.bash.tmp /bin/bash
+  '';
+
   environment.etc."sudoers.d/arena101-prod-runner" = {
     source = runnerSudoers;
     mode = "0440";
@@ -156,7 +169,12 @@ in
       # the deploy-backend job builds the Rust gateway from source and
       # needs a linker.
       Environment = [
-        "PATH=${toolsDir}/rust-1.93.1/bin:${toolsDir}/node-v22.12.0-linux-x64/bin:${toolsDir}/bin:${pkgs.bash}/bin:${pkgs.gcc}/bin:${pkgs.coreutils}/bin:${pkgs.gnused}/bin:${pkgs.gnugrep}/bin:${pkgs.findutils}/bin:${pkgs.gnutar}/bin:${pkgs.gzip}/bin:${pkgs.git}/bin:${pkgs.curl}/bin:${pkgs.rsync}/bin:${pkgs.systemd}/bin:${pkgs.acl}/bin:${pkgs.cacert}/bin:/run/current-system/sw/bin"
+        # /run/wrappers/bin comes FIRST because it holds the setuid sudo.
+        # The plain sudo in /run/current-system/sw/bin is not setuid on this
+        # host, and the deploy's `sudo -n /bin/systemctl restart` failed with
+        # "sudo: ... must be owned by uid 0 and have the setuid bit set" when
+        # it resolved that one instead.
+        "PATH=${toolsDir}/rust-1.93.1/bin:${toolsDir}/node-v22.12.0-linux-x64/bin:${toolsDir}/bin:/run/wrappers/bin:${pkgs.bash}/bin:${pkgs.gcc}/bin:${pkgs.coreutils}/bin:${pkgs.gnused}/bin:${pkgs.gnugrep}/bin:${pkgs.findutils}/bin:${pkgs.gnutar}/bin:${pkgs.gzip}/bin:${pkgs.git}/bin:${pkgs.curl}/bin:${pkgs.rsync}/bin:${pkgs.systemd}/bin:${pkgs.acl}/bin:${pkgs.cacert}/bin:/run/current-system/sw/bin"
         # .NET needs libicu (ICU 78), OpenSSL 3 and libstdc++ on the loader path.
         "LD_LIBRARY_PATH=${runnerLibPath}"
         # .NET's ICU shim looks up the versioned soname.
@@ -209,8 +227,6 @@ in
 
       Restart = "on-failure";
       RestartSec = 10;
-      StartLimitIntervalSec = 300;
-      StartLimitBurst = 5;
 
       StandardOutput = "journal";
       StandardError = "journal";
@@ -274,6 +290,33 @@ in
       if [ -d /opt/arena101 ]; then
         find /opt/arena101 -path /opt/arena101/var -prune -o -print0 \
           | xargs -0 -r $setfacl_bin -m u:1001:rwx 2>/dev/null || true
+      fi
+
+      # The tree was provisioned by the retired PVE host and is still owned by
+      # its uid 1004, which no longer resolves to a user. The deploy sync runs
+      # as arenaprod (1001) and rsync -t cannot set mtimes on files it does
+      # not own, so every directory came back "failed to set times ... Operation
+      # not permitted" and the deploy exited 23. Take ownership of the tree the
+      # runner actually syncs into and builds in.
+      #
+      # `var` is split deliberately, and the two halves are owned by different
+      # accounts on purpose:
+      #   var/build     a build cache -- tsc writes declarations there and
+      #                 cargo writes artifacts there, so it belongs to the
+      #                 runner that runs the build. Leaving it with the
+      #                 service account made `tsc -b` fail with EACCES on
+      #                 var/build/tsc.
+      #   var/arena101.db  the live SQLite database, owned by the service
+      #                 account that opens it through /etc/arena101.env.
+      if [ -d /opt/arena101 ]; then
+        chown -R 1001:users /opt/arena101 2>/dev/null || true
+      fi
+      if [ -d /opt/arena101/var/build ]; then
+        chown -R 1001:users /opt/arena101/var/build 2>/dev/null || true
+        chmod -R u+rwX,go+rX /opt/arena101/var/build 2>/dev/null || true
+      fi
+      if [ -f /opt/arena101/var/arena101.db ]; then
+        chown 983:977 /opt/arena101/var/arena101.db 2>/dev/null || true
       fi
     '';
   };
