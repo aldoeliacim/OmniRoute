@@ -11,15 +11,14 @@
 # The runner account is `arenaprod` and it is DELIBERATELY NOT in the
 # `arena101` group. That group can read /etc/arena101.env, which holds
 # ARENA_JWT_SECRET. The runner gets exactly two sudo commands and nothing
-# else -- see security.sudo.extraRules below.
+# else -- see the sudoers drop-in below.
 #
 # WHY THIS IS DECLARATIVE (AND NOT A DROPPED-IN FILE)
 # ---------------------------------------------------
 # huitecoya is NixOS. /etc/systemd/system and /etc/sudoers are read-only
-# symlinks into /nix/store: a hand-placed unit file or a
-# /etc/sudoers.d/ drop-in is silently discarded on the next rebuild (and on
-# reboot). So the unit, the user, the sudo rule and the ACLs are declared here
-# and materialised by nixos-rebuild.
+# symlinks into /nix/store: a hand-placed unit file is silently discarded on
+# the next rebuild (and on reboot). So the unit, the user and the sudo rule
+# are declared here and materialised by nixos-rebuild.
 #
 # NIXOS RUNTIME GAPS THIS FILE WORKS AROUND
 # -----------------------------------------
@@ -58,6 +57,36 @@ let
   # so the runner user cannot read it in place).
   toolsDir = "/opt/arena101-ci-tools";
 
+  # The two commands the runner may run as root. Nothing else.
+  #
+  # The rule names the literal path the workflows invoke. sudo matches the
+  # path as written in the rule, NOT the symlink-resolved target (verified
+  # empirically on this host), so /bin/systemctl is the path that has to
+  # appear in the rule -- and the activation script below creates that
+  # symlink to the pinned systemd store path.
+  runnerSudoersText = ''
+    # GitHub Actions runner (arenaprod) -- exactly two commands.
+    #
+    # Nothing here grants access to /etc/arena101.env: the runner must
+    # never read the JWT secret.
+    #
+    # The command must be spelled exactly as invoked: a rule for a symlink
+    # path matches invocation through that symlink and does NOT match the
+    # resolved target, so /bin/systemctl (not the systemd store path) is
+    # what has to be named here.
+    arenaprod ALL=(ALL:ALL) NOPASSWD:NOSETENV: /bin/systemctl restart arena101.service, NOPASSWD:NOSETENV: /bin/systemctl is-active arena101.service
+  '';
+
+  # Build-time validation: the drop-in is compiled into the store by a
+  # derivation that runs visudo on it, so a syntax error fails the BUILD
+  # instead of breaking sudo on a live host.
+  runnerSudoers = pkgs.runCommand "arena101-prod-runner-sudoers" { } ''
+    cat > $out <<'EOF'
+    ${runnerSudoersText}
+    EOF
+    chmod 0440 $out
+    ${pkgs.sudo}/sbin/visudo -c -f $out
+  '';
 in
 {
   users.users.arenaprod = {
@@ -66,6 +95,9 @@ in
     # NOT in the `arena101` group on purpose: that group can read
     # /etc/arena101.env (ARENA_JWT_SECRET).
     group = "users";
+    # Pinned so the runner's own files (extracted as 1001:1001) keep their
+    # ownership across rebuilds.
+    uid = 1001;
     home = runnerHome;
     createHome = true;
     # No password: the account is only ever reached via systemd and the two
@@ -73,71 +105,35 @@ in
     password = "!";
   };
 
-  # The runner writes the built web bundle into /opt/arena101/web/dist, then
-  # swaps it into place. /opt/arena101 is owned by uid 1004 (the deploy
-  # account), not by arena101 -- and the arena101 service reads the dist
-  # directory at request time. So the runner needs write access to that
-  # subtree and the arena101 service needs read access to what the runner
-  # publishes.
-  #
-  # The publish step in deploy.yml creates the staging directory as a
-  # SIBLING of the live one ("${DEST}.incoming.$$"), so the runner needs
-  # write on the PARENT (/opt/arena101/web) as well as on the dist subtree,
-  # otherwise it cannot create the sibling or rename it over the live dir.
-  #
-  # nixpkgs has no `security.acl` option, so the ACLs are applied by a
-  # tmpfiles rule (systemd-tmpfiles 261 supports "+u:" and "+d:u:" ACL
-  # arguments) plus a one-shot activation script that walks the tree.
-  #
-  # The default ACLs are what make the publish step's `cp -a` inherit the
-  # arena101 read permission onto every published file -- deploy.yml asserts
-  # exactly that with getfacl. The default ACL must therefore live on
-  # /opt/arena101/web, so files created in the staging sibling inherit it.
-  systemd.tmpfiles.rules = [
-    "d /opt/arena101/web 0755 1004 1004 - +d:u:983:r-x +d:u:1001:rwx +d:u:1004:rwx"
-    "d /opt/arena101/web/dist 0755 1004 1004 - +d:u:983:r-x +d:u:1001:rwx +d:u:1004:rwx"
-  ];
+  # The sudo rule lives in its own drop-in so it can be audited and revoked
+  # without touching the rest of the sudoers policy. NixOS's sudo module
+  # builds /etc/sudoers from `security.sudo.configFile`, so the include
+  # directive is appended via extraConfig and the drop-in is installed via
+  # environment.etc.
+  security.sudo.extraConfig = "@includedir /etc/sudoers.d";
 
-  # Exactly two commands, no password, no environment overrides.
+  environment.etc."sudoers.d/arena101-prod-runner" = {
+    source = runnerSudoers;
+    mode = "0440";
+  };
+
+  # The runner writes the built web bundle into /opt/arena101/web/dist, then
+  # swaps it into place, and the deploy-backend job rsyncs the checkout over
+  # /opt/arena101 and rebuilds the gateway binary in place. Both need write
+  # access to that tree.
   #
-  # The sudoers command must be spelled exactly as invoked: sudo matches the
-  # literal path in the rule, NOT the symlink-resolved target (verified
-  # empirically on this host: a rule for a symlink path matches invocation
-  # through that symlink and does NOT match the resolved target). So the
-  # rule names the exact path the workflow invokes.
+  # The publish step in deploy.yml stages into a SIBLING of the live
+  # directory ("${DEST}.incoming.$$"), so the runner needs write on the
+  # PARENT (/opt/arena101/web) as well as on the dist subtree, otherwise it
+  # cannot create the sibling or rename it over the live dir.
   #
-  # The workflows call `sudo -n /bin/systemctl restart arena101.service`.
-  # On NixOS there is no /bin/systemctl -- but /bin IS a writable,
-  # non-store directory on this host, so we create that symlink ourselves
-  # (see the activation script below). Granting the rule against /bin/systemctl
-  # therefore matches the workflows verbatim, and the symlink points at the
-  # pinned systemd store path.
+  # nixpkgs has no `security.acl` option, so the ACLs are applied by an
+  # activation script. The default ACL on /opt/arena101/web is what makes
+  # the publish step's `cp -a` produce arena101-readable files -- deploy.yml
+  # asserts exactly that with getfacl.
   #
-  # NOTE the deliberate absence of any rule granting access to
-  # /etc/arena101.env: the runner must never read the JWT secret.
-  security.sudo.extraRules = [
-    {
-      users = [ "arenaprod" ];
-      commands = [
-        {
-          # Restart the gateway after a deploy.
-          command = "/bin/systemctl restart arena101.service";
-          options = [
-            "NOPASSWD"
-            "NOSETENV"
-          ];
-        }
-        {
-          # Read-only health check.
-          command = "/bin/systemctl is-active arena101.service";
-          options = [
-            "NOPASSWD"
-            "NOSETENV"
-          ];
-        }
-      ];
-    }
-  ];
+  # var/ is skipped on purpose: it holds the live SQLite database. The
+  # deploy rsync excludes it, so the runner never needs to write there.
 
   systemd.services."actions.runner.aldoeliacim-Arena101.arena101-prod" = {
     description = "GitHub Actions runner (Arena101, self-hosted, arena101-prod)";
@@ -146,7 +142,8 @@ in
     wants = [ "network-online.target" ];
     # Deliberately NOT wantedBy multi-user.target: the runner is staged but
     # not started until it is registered with GitHub. Enable it at that
-    # point with `systemctl enable --now actions.runner.aldoeliacim-Arena101.arena101-prod.service`.
+    # point with:
+    #   systemctl enable --now actions.runner.aldoeliacim-Arena101.arena101-prod.service
     serviceConfig = {
       Type = "exec";
       User = "arenaprod";
@@ -155,9 +152,11 @@ in
 
       # NixOS has no /bin/bash. Put a real bash first on PATH so the
       # runner's own #!/bin/bash scripts and every GitHub Actions step
-      # (bash is the default shell) resolve correctly.
+      # (bash is the default shell) resolve correctly. gcc is there because
+      # the deploy-backend job builds the Rust gateway from source and
+      # needs a linker.
       Environment = [
-        "PATH=${toolsDir}/rust-1.93.1/bin:${toolsDir}/node-v22.12.0-linux-x64/bin:${toolsDir}/bin:${pkgs.bash}/bin:${pkgs.coreutils}/bin:${pkgs.gnused}/bin:${pkgs.gnugrep}/bin:${pkgs.findutils}/bin:${pkgs.gnutar}/bin:${pkgs.gzip}/bin:${pkgs.git}/bin:${pkgs.curl}/bin:${pkgs.rsync}/bin:${pkgs.systemd}/bin:${pkgs.acl}/bin:/run/current-system/sw/bin"
+        "PATH=${toolsDir}/rust-1.93.1/bin:${toolsDir}/node-v22.12.0-linux-x64/bin:${toolsDir}/bin:${pkgs.bash}/bin:${pkgs.gcc}/bin:${pkgs.coreutils}/bin:${pkgs.gnused}/bin:${pkgs.gnugrep}/bin:${pkgs.findutils}/bin:${pkgs.gnutar}/bin:${pkgs.gzip}/bin:${pkgs.git}/bin:${pkgs.curl}/bin:${pkgs.rsync}/bin:${pkgs.systemd}/bin:${pkgs.acl}/bin:${pkgs.cacert}/bin:/run/current-system/sw/bin"
         # .NET needs libicu (ICU 78), OpenSSL 3 and libstdc++ on the loader path.
         "LD_LIBRARY_PATH=${runnerLibPath}"
         # .NET's ICU shim looks up the versioned soname.
@@ -175,10 +174,11 @@ in
       ExecStart = "${pkgs.bash}/bin/bash ${runnerDir}/run.sh";
 
       # The runner needs to write its own _work/ and _diag/ trees under its
-      # home, and to write the published bundle under /opt/arena101/web.
+      # home, and to write the checkout and published bundle under
+      # /opt/arena101.
       ReadWritePaths = [
         runnerHome
-        "/opt/arena101/web"
+        "/opt/arena101"
       ];
 
       Restart = "on-failure";
@@ -215,21 +215,34 @@ in
       # copied to /opt/arena101-ci-tools.
       chmod -R a+rX ${toolsDir}
 
-      # ACLs: arenaprod publishes the web bundle; arena101 must be able to
-      # read what is published. deploy.yml asserts the arena101 read
-      # permission with getfacl after publishing, so this must hold.
+      # The runner's home and its extracted binaries belong to arenaprod.
+      if [ -d ${runnerHome} ]; then
+        chown -R arenaprod:users ${runnerHome} 2>/dev/null || true
+      fi
+
+      # ACLs.
       #
-      # setfacl -R applies to the tree; -d sets the default ACL so newly
-      # created files inherit the permission (this is what makes the
-      # publish step's `cp -a` produce arena101-readable files).
-      for d in /opt/arena101/web /opt/arena101/web/dist; do
+      # arenaprod publishes the web bundle and rebuilds the gateway in place;
+      # arena101 must be able to read what is published. deploy.yml asserts
+      # the arena101 read permission with getfacl after publishing, so the
+      # default ACL (d:) on /opt/arena101/web must exist: it is inherited by
+      # the files the publish step's `cp -a` creates.
+      #
+      # var/ is excluded: it holds the live SQLite database and the deploy
+      # rsync excludes it, so the runner never writes there.
+      setfacl_bin=${pkgs.acl}/bin/setfacl
+      for d in /opt/arena101 /opt/arena101/web /opt/arena101/web/dist; do
         if [ -d "$d" ]; then
-          ${pkgs.acl}/bin/setfacl -m u:arenaprod:rwx "$d" 2>/dev/null || true
-          ${pkgs.acl}/bin/setfacl -m u:arena101:r-x "$d" 2>/dev/null || true
-          ${pkgs.acl}/bin/setfacl -d -m u:arenaprod:rwx "$d" 2>/dev/null || true
-          ${pkgs.acl}/bin/setfacl -d -m u:arena101:r-x "$d" 2>/dev/null || true
+          $setfacl_bin -m u:arenaprod:rwx "$d" 2>/dev/null || true
+          $setfacl_bin -m u:arena101:r-x "$d" 2>/dev/null || true
+          $setfacl_bin -d -m u:arenaprod:rwx "$d" 2>/dev/null || true
+          $setfacl_bin -d -m u:arena101:r-x "$d" 2>/dev/null || true
         fi
       done
+      if [ -d /opt/arena101 ]; then
+        find /opt/arena101 -path /opt/arena101/var -prune -o -print0 \
+          | xargs -0 -r $setfacl_bin -m u:arenaprod:rwx 2>/dev/null || true
+      fi
     '';
   };
 }
