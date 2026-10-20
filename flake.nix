@@ -163,6 +163,7 @@
           ./chill-stats.nix
           ./quetzalogic-backend.nix
           ./arena101.nix
+          ./arena101-runner.nix
           ./host-services.nix
           ./gpu-watchdog.nix
           ./services.nix
