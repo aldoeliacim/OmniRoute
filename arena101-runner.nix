@@ -50,7 +50,7 @@ let
   # expressed as store paths so the reference stays valid across rebuilds.
   icuLib = "${pkgs.icu}/lib";
   gccLib = "${pkgs.gcc.cc.lib}/lib";
-  opensslLib = "${pkgs.openssl_3.out}/lib";
+  opensslLib = "${pkgs.openssl.out}/lib";
 
   runnerLibPath = "${icuLib}:${gccLib}:${opensslLib}";
 
@@ -155,7 +155,7 @@ in
       # runner's own #!/bin/bash scripts and every GitHub Actions step
       # (bash is the default shell) resolve correctly.
       Environment = [
-        "PATH=${toolsDir}/rust-1.93.1/bin:${toolsDir}/node-v22.12.0-linux-x64/bin:${toolsDir}/bin:${pkgs.bash}/bin:${pkgs.coreutils}/bin:${pkgs.gnused}/bin:${pkgs.gnugrep}/bin:${pkgs.gnufindutils}/bin:${pkgs.gnutar}/bin:${pkgs.gnugzip}/bin:${pkgs.git}/bin:${pkgs.curl}/bin:${pkgs.rsync}/bin:${pkgs.systemd}/bin:${pkgs.acl}/bin:/run/current-system/sw/bin"
+        "PATH=${toolsDir}/rust-1.93.1/bin:${toolsDir}/node-v22.12.0-linux-x64/bin:${toolsDir}/bin:${pkgs.bash}/bin:${pkgs.coreutils}/bin:${pkgs.gnused}/bin:${pkgs.gnugrep}/bin:${pkgs.findutils}/bin:${pkgs.gnutar}/bin:${pkgs.gzip}/bin:${pkgs.git}/bin:${pkgs.curl}/bin:${pkgs.rsync}/bin:${pkgs.systemd}/bin:${pkgs.acl}/bin:/run/current-system/sw/bin"
         # .NET needs libicu (ICU 78), OpenSSL 3 and libstdc++ on the loader path.
         "LD_LIBRARY_PATH=${runnerLibPath}"
         # .NET's ICU shim looks up the versioned soname.
