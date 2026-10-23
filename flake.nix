@@ -157,6 +157,7 @@
           ./backup.nix
           ./capability-lab.nix
           ./hal-compute.nix
+          ./leadops-crawler.nix
           ./hal-voice.nix
           ./hal-realtime.nix
           ./skullking.nix

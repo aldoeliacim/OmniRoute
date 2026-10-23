@@ -1,0 +1,261 @@
+name: leadops-crawler
+
+x-log: &log
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+    compress: "true"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  # systemd owns lifecycle. Docker must never resurrect this stack before its
+  # firewall transaction is installed after a daemon or host restart.
+  restart: "no"
+  logging: *log
+
+x-state-service: &state-service
+  restart: "no"
+  logging: *log
+
+services:
+  egress-proxy:
+    <<: *hardening
+    build:
+      context: ../..
+      dockerfile: deploy/leadops-crawler/Dockerfile
+    command: ["--host", "0.0.0.0", "--port", "3128", "--max-clients", "32", "--max-tunnel-bytes", "16000000"]
+    networks:
+      api-egress:
+        ipv4_address: 172.30.2.2
+      playwright-egress:
+        ipv4_address: 172.30.5.2
+      crawler-egress:
+        ipv4_address: 172.30.6.2
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    pids_limit: 64
+    cpus: 0.5
+    mem_limit: 128m
+    memswap_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 3128), 2); s.sendall(b'CONNECT 127.0.0.1:443 HTTP/1.1\\r\\n\\r\\n'); assert s.recv(64).startswith(b'HTTP/1.1 403')"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+
+  playwright-service:
+    <<: *hardening
+    image: ghcr.io/firecrawl/playwright-service@sha256:468009bae00911d40d7120d58489a1d529362c22c45585cb9076094fe61b0025
+    environment:
+      PORT: "3000"
+      PROXY_SERVER: http://egress-proxy:3128
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      ALL_PROXY: http://egress-proxy:3128
+      NO_PROXY: 127.0.0.1,localhost,egress-proxy,playwright-service
+      BLOCK_MEDIA: "true"
+      MAX_CONCURRENT_PAGES: "4"
+    depends_on:
+      egress-proxy:
+        condition: service_healthy
+    networks:
+      playwright-control:
+        ipv4_address: 172.30.4.3
+      playwright-egress:
+        ipv4_address: 172.30.5.3
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    tmpfs:
+      - /tmp/.cache:rw,noexec,nosuid,size=1g
+    cpus: 2.0
+    mem_limit: 4g
+    memswap_limit: 4g
+
+  playwright-bridge:
+    <<: *hardening
+    image: nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    depends_on:
+      playwright-service:
+        condition: service_started
+    networks:
+      api-control:
+        ipv4_address: 172.30.1.2
+      playwright-control:
+        ipv4_address: 172.30.4.2
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:rw,noexec,nosuid,size=16m,uid=101,gid=101,mode=0755
+      - /var/run:rw,noexec,nosuid,size=4m,uid=101,gid=101,mode=0755
+    volumes:
+      - ./playwright-bridge.conf:/etc/nginx/nginx.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    cpus: 0.25
+    mem_limit: 64m
+    memswap_limit: 64m
+
+  api:
+    <<: *hardening
+    image: ghcr.io/firecrawl/firecrawl@sha256:99f6c3c62e2f3ab3b6fac0d1ed561e207547c40f314e9affa72215875ddcc103
+    command: node dist/src/harness.js --start-docker
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3002"
+      ENV: local
+      REDIS_URL: redis://redis:6379
+      REDIS_RATE_LIMIT_URL: redis://redis:6379
+      PLAYWRIGHT_MICROSERVICE_URL: http://playwright-bridge:3000/scrape
+      PROXY_SERVER: http://egress-proxy:3128
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      ALL_PROXY: http://egress-proxy:3128
+      NO_PROXY: 127.0.0.1,localhost,egress-proxy,playwright-bridge,redis,rabbitmq,nuq-postgres
+      POSTGRES_USER: leadops
+      POSTGRES_PASSWORD: ${LEADOPS_NUQ_POSTGRES_PASSWORD:?set an uncommitted deployment secret}
+      POSTGRES_DB: leadops_nuq
+      POSTGRES_HOST: nuq-postgres
+      POSTGRES_PORT: "5432"
+      USE_DB_AUTHENTICATION: "false"
+      NUM_WORKERS_PER_QUEUE: "4"
+      CRAWL_CONCURRENT_REQUESTS: "4"
+      MAX_CONCURRENT_JOBS: "2"
+      BROWSER_POOL_SIZE: "2"
+      NUQ_RABBITMQ_URL: amqp://rabbitmq:5672
+      HARNESS_STARTUP_TIMEOUT_MS: "60000"
+      BLOCK_MEDIA: "true"
+    depends_on:
+      egress-proxy:
+        condition: service_healthy
+      playwright-bridge:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      nuq-postgres:
+        condition: service_healthy
+    networks:
+      api-control:
+        ipv4_address: 172.30.1.3
+      api-egress:
+        ipv4_address: 172.30.2.3
+      api-state:
+        ipv4_address: 172.30.3.5
+    cpus: 4.0
+    mem_limit: 8g
+    memswap_limit: 8g
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  redis:
+    # Redis creates an AOF directory on its persistent volume. It has no egress
+    # route, so retain the upstream initialization capabilities.
+    <<: *state-service
+    image: redis@sha256:becdda6c7f4b3fb42e42fd7f120bbf5c54c4caaaf16f26da24e4563d2c1f0576
+    command: redis-server --bind 0.0.0.0 --appendonly yes --appendfsync everysec
+    volumes:
+      - redis-data:/data
+    networks:
+      api-state:
+        ipv4_address: 172.30.3.2
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+
+  rabbitmq:
+    # RabbitMQ switches to its service account in its entrypoint. Keep the
+    # upstream process-capability model; this service has no egress network.
+    <<: *state-service
+    image: rabbitmq@sha256:e582c0bc7766f3342496d8485efb5a1df782b5ce3886ad017e2eaae442311f69
+    hostname: leadops-rabbitmq
+    command: rabbitmq-server
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      api-state:
+        ipv4_address: 172.30.3.3
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  nuq-postgres:
+    # Postgres initializes ownership then switches to postgres. The API is the
+    # only peer on this internal state network; it has no egress route.
+    <<: *state-service
+    image: ghcr.io/firecrawl/nuq-postgres@sha256:aed86f62858f29bd971abddcdeb301c12888098d2cf5d33c1ba42b053bc460f6
+    command: ["postgres", "-c", "cron.database_name=leadops_nuq"]
+    environment:
+      POSTGRES_USER: leadops
+      POSTGRES_PASSWORD: ${LEADOPS_NUQ_POSTGRES_PASSWORD:?set an uncommitted deployment secret}
+      POSTGRES_DB: leadops_nuq
+    volumes:
+      - nuq-postgres-data:/var/lib/postgresql/data
+    networks:
+      api-state:
+        ipv4_address: 172.30.3.4
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leadops -d leadops_nuq"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+networks:
+  api-control:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.1.0/29
+  api-egress:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.2.0/29
+  api-state:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.3.0/29
+  playwright-control:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.4.0/29
+  playwright-egress:
+    # This network supplies DNS only. nftables allows the renderer to reach
+    # public DNS and the pinned proxy, then drops every other direct egress.
+    ipam:
+      config:
+        - subnet: 172.30.5.0/29
+  crawler-egress:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.6.0/29
+
+volumes:
+  redis-data:
+  rabbitmq-data:
+  nuq-postgres-data:
