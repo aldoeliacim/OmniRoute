@@ -119,6 +119,37 @@
     };
   };
 
+  # Meliland is an imperative restored VM, but its boot and public proxy
+  # contract is host policy. Re-assert it after Incus and the tailnet are up so
+  # daemon restarts or guest metadata drift cannot silently remove ingress.
+  systemd.services.meliland-incus-policy = {
+    description = "Apply Meliland Incus boot and proxy policy";
+    wantedBy = [ "multi-user.target" ];
+    after = [
+      "incus-startup.service"
+      "network-online.target"
+      "tailscaled.service"
+    ];
+    requires = [ "incus-startup.service" ];
+    wants = [
+      "network-online.target"
+      "tailscaled.service"
+    ];
+    path = [ pkgs.incus ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      incus config set meliland-debian boot.autostart=true
+      incus config set meliland-debian boot.autostart.priority=50
+      incus config device set meliland-debian java-public \
+        listen=tcp:100.64.1.1:25565 connect=tcp:10.10.10.107:25565 nat=true
+      incus config device set meliland-debian bedrock-public \
+        listen=udp:100.64.1.1:19132 connect=udp:10.10.10.107:19132 nat=true
+    '';
+  };
+
   # ── the GPU still goes into a container ──────────────────────────────────
   # Jellyfin lives inside dionysus alongside 23 other units, so passthrough is
   # NOT eliminated by this migration. My earlier claim that it was is withdrawn.
