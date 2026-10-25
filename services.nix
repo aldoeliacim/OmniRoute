@@ -147,6 +147,20 @@
         listen=tcp:100.64.1.1:25565 connect=tcp:10.10.10.107:25565 nat=true
       incus config device set meliland-debian bedrock-public \
         listen=udp:100.64.1.1:19132 connect=udp:10.10.10.107:19132 nat=true
+      if incus config device get meliland-debian bedrock-signaling type >/dev/null 2>&1; then
+        incus config device set meliland-debian bedrock-signaling \
+          listen=tcp:100.64.1.1:19132 connect=tcp:10.10.10.107:19132 nat=true
+      else
+        incus config device add meliland-debian bedrock-signaling proxy \
+          listen=tcp:100.64.1.1:19132 connect=tcp:10.10.10.107:19132 nat=true
+      fi
+      if incus config device get meliland-debian bluemap-public type >/dev/null 2>&1; then
+        incus config device set meliland-debian bluemap-public \
+          listen=tcp:100.64.1.1:8100 connect=tcp:10.10.10.107:8100 nat=true
+      else
+        incus config device add meliland-debian bluemap-public proxy \
+          listen=tcp:100.64.1.1:8100 connect=tcp:10.10.10.107:8100 nat=true
+      fi
     '';
   };
 
