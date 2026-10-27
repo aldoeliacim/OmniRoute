@@ -12,20 +12,25 @@
 #   defunct       - unit had no ExecStart, was already broken
 { pkgs, ... }: {
   # ── ddclient ──────────────────────────────────────────────────────────────
-  # LOAD-BEARING. chill.watch is an UNPROXIED A record pointing at the home
-  # WAN IP (201.102.231.189) — deliberately not through the CF tunnel, so
-  # Jellyfin video doesn't traverse CF's proxy. That record only stays correct
-  # because ddclient pushes IP changes. Without it Chill dies silently at the
-  # next ISP lease change, with no error anywhere.
+  # LOAD-BEARING. Keep chill.watch on the current home WAN IPv4, DNS-only.
+  # Video deliberately bypasses Cloudflare's proxy and tunnel.
+  # ddclient can log an API failure and still exit zero; the postcondition
+  # guard independently reconciles and reads back IP, proxy state and TTL.
   services.ddclient = {
     enable = true;
     protocol = "cloudflare";
     zone = "chill.watch";
     domains = [ "chill.watch" ];
     username = "token";
-    passwordFile = "/etc/ddclient-token"; # seeded from the old host, not in git
+    passwordFile = "/etc/ddclient-token"; # scoped DNS token, outside the Nix store
     use = "web, web=checkip.amazonaws.com/";
     interval = "5min";
+  };
+
+  systemd.services.ddclient.serviceConfig = {
+    LoadCredential = "cloudflare-token:/etc/ddclient-token";
+    ExecStartPost = "${pkgs.python3}/bin/python3 ${./ddns/ddns_guard.py} --token-file %d/cloudflare-token";
+    TimeoutStartSec = 90;
   };
 
   # ── samba ─────────────────────────────────────────────────────────────────

@@ -41,6 +41,11 @@
       # Each is a derivation that builds iff the tool exits 0. Deliberately NOT
       # combined into one script: a failure names the tool that failed.
       checks.${system} = {
+        chill-ddns = pkgs.runCommand "check-chill-ddns" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          export PYTHONDONTWRITEBYTECODE=1
+          python3 -W error::ResourceWarning -m unittest discover -s ${./ddns} -v
+          touch "$out"
+        '';
         chill-automation =
           pkgs.runCommand "check-chill-automation"
             {
