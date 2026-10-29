@@ -150,6 +150,7 @@
           disko.nixosModules.disko
           ./disko.nix
           ./configuration.nix
+          ./hal-user.nix
           ./hardware-platform.nix
           ./chill.nix
           { services.prowlarr.package = nixpkgs-prowlarr.legacyPackages.${system}.prowlarr; }
