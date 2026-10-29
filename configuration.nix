@@ -360,6 +360,8 @@
     rsync
     curl
     jq
+    bubblewrap
+    file
     fastfetch
 
     # llama.cpp build toolchain (Qwen3.8-Flash-Next local inference).
