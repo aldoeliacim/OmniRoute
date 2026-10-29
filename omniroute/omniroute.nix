@@ -109,7 +109,26 @@ in
       "d ${state} 0700 omniroute omniroute -"
       "d /var/cache/omniroute 0700 omniroute omniroute -"
       "d ${cache} 0700 omniroute omniroute -"
+      "d /var/backups/omniroute 0700 omniroute omniroute -"
     ];
+    systemd.services.omniroute-backup = {
+      description = "WAL-consistent OmniRoute database backup";
+      serviceConfig = {
+        Type = "oneshot";
+        User = "omniroute";
+        Group = "omniroute";
+        UMask = "0077";
+        TimeoutStartSec = "10min";
+        ExecStart = "${pkgs.python3}/bin/python3 ${./omniroute-backup.py} ${state} /var/backups/omniroute";
+      };
+    };
+    systemd.timers.omniroute-backup = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "*-*-* 03:20:00";
+        Persistent = true;
+      };
+    };
     systemd.services.omniroute = {
       description = "OmniRoute AI proxy router";
       wantedBy = [ "multi-user.target" ];
