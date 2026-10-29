@@ -6,15 +6,18 @@
     # Hardware-only update: keep every application on the original nixpkgs pin.
     nixpkgs-hardware.url = "github:NixOS/nixpkgs/55bfb4d7437bd4e09ab7cba58a43bd68eb310044";
     nixpkgs-prowlarr.url = "github:NixOS/nixpkgs/4975466d324710c576dc11ad614684e6bd8cad8e";
+    omniroute-runtime = {
+      url = "path:/cloud/hermes-dev/artifacts/omniroute/3.8.52-custom-c00169897-x86_64-public-manifests-20261029-01";
+      flake = false;
+    };
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # sops-nix intentionally NOT included yet. It was here to feed a Nextcloud
     # admin password — but the audit showed CT100 runs Immich, not Nextcloud,
-    # and nothing in this config currently needs a secret. Add it back the day
-    # something actually does; an unused input is a dependency you maintain for
-    # free and debug for real.
+    # OmniRoute's runtime credentials are managed separately outside the Nix
+    # store; do not embed them in this flake or its inputs.
   };
 
   outputs =
@@ -23,6 +26,7 @@
       nixpkgs,
       nixpkgs-prowlarr,
       nixpkgs-hardware,
+      omniroute-runtime,
       disko,
       ...
     }:
@@ -32,6 +36,17 @@
       hardwarePkgs = nixpkgs-hardware.legacyPackages.${system};
       inherit (nixpkgs) lib;
       importRemux = import ./chill-automation/remux/package.nix { inherit pkgs lib; };
+      publicOmniArchive = pkgs.fetchurl {
+        url = "https://registry.npmjs.org/omniroute/-/omniroute-3.8.52.tgz";
+        hash = "sha256-T7Vw99swmfwcwB0W9ON8DBoctDBJ/z6F+/v6hsZrhqc=";
+      };
+      omniPackage = pkgs.runCommand "omniroute-custom-3.8.52-x86_64" { } ''
+        mkdir -p "$out/nix-runtime-deps"
+        for path in ${omniroute-runtime}/*; do ln -s "$path" "$out/$(basename "$path")"; done
+        ln -s ${pkgs.libsecret} "$out/nix-runtime-deps/libsecret"
+        ln -s ${pkgs.glib} "$out/nix-runtime-deps/glib"
+        ln -s ${pkgs.stdenv.cc.cc.lib} "$out/nix-runtime-deps/gcc-lib"
+      '';
     in
     {
       # Checks are explicit dependencies of the system closure below, not
@@ -41,6 +56,78 @@
       # Each is a derivation that builds iff the tool exits 0. Deliberately NOT
       # combined into one script: a failure names the tool that failed.
       checks.${system} = {
+        omniroute-secret-provenance =
+          pkgs.runCommand "check-omniroute-secret-provenance"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.gitleaks
+              ];
+            }
+            ''
+              export PROVENANCE_GUARD=${./omniroute/verify-secret-provenance.py}
+              export GITLEAKS=${pkgs.gitleaks}/bin/gitleaks
+              export GOMAXPROCS=4
+              python3 ${./omniroute/test-secret-provenance.py} -v
+              python3 "$PROVENANCE_GUARD" "$GITLEAKS" ${omniroute-runtime} ${publicOmniArchive}
+              touch "$out"
+            '';
+        omniroute-runtime =
+          pkgs.runCommand "check-omniroute-runtime"
+            {
+              nativeBuildInputs = [
+                pkgs.nodejs_24
+                pkgs.python3
+              ];
+            }
+            ''
+              export RELEASE_AUDIT=${./omniroute/omniroute-release-audit-20261029.py}
+              python3 ${./omniroute/omniroute-release-audit-test-20261029.py} -v
+              python3 "$RELEASE_AUDIT" ${omniroute-runtime}
+              export MANIFEST_GUARD=${./omniroute/public-manifest-policy.py}
+              python3 ${./omniroute/test-release-public-manifest.py} -v
+              python3 "$MANIFEST_GUARD" validate ${omniroute-runtime}
+              cd ${omniPackage}
+              node -e 'for (const name of ["keytar", "sharp", "wreq-js", "@ngrok/ngrok", "sqlite-vec", "better-sqlite3"]) require(name)'
+              node bin/omniroute.mjs --help > /dev/null
+              node bin/omniroute.mjs serve --help > /dev/null
+              node ${./omniroute/preflight-test.cjs} ${./omniroute/check-next-action-key.cjs} "$TMPDIR"
+              mkdir "$TMPDIR/preview"
+              node ${./omniroute/preview-preflight-test.cjs} ${./omniroute/check-next-preview.cjs} "$TMPDIR/preview"
+              touch "$out"
+            '';
+        omniroute-unit = pkgs.runCommand "check-omniroute-unit" { } ''
+          unit=${
+            self.nixosConfigurations.huitecoya.config.systemd.units."omniroute.service".unit
+          }/omniroute.service
+          grep -F 'Type=notify' "$unit"
+          grep -F 'NotifyAccess=all' "$unit"
+          grep -F 'ProtectSystem=strict' "$unit"
+          grep -F 'ConditionPathExists=/etc/omniroute/writer-enabled' "$unit"
+          grep -F 'EnvironmentFile=/etc/omniroute/environment' "$unit"
+          grep -F 'BindPaths=/var/cache/omniroute/route-cache:' "$unit"
+          grep -F 'BindReadOnlyPaths=/etc/omniroute/prerender-manifest.json:' "$unit"
+          grep -F 'check-next-action-key.cjs' "$unit"
+          grep -F 'check-next-preview.cjs' "$unit"
+          grep -F 'check-migrated-state.py' "$unit"
+          ! grep -F 'NEXT_CACHE_DIR=' "$unit"
+          ! grep -F -- '--host' "$unit"
+          touch "$out"
+        '';
+        omniroute-state-relocation =
+          pkgs.runCommand "check-omniroute-state-relocation" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              export RELOCATE_SCRIPT=${./omniroute/omniroute-state-relocate-20261029.py}
+              python3 ${./omniroute/omniroute-state-relocate-test-20261029.py} -v
+              touch "$out"
+            '';
+        omniroute-state-guard =
+          pkgs.runCommand "check-omniroute-state-guard" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              export STATE_GUARD=${./omniroute/check-migrated-state.py}
+              python3 ${./omniroute/state-guard-test.py} -v
+              touch "$out"
+            '';
         chill-ddns = pkgs.runCommand "check-chill-ddns" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           export PYTHONDONTWRITEBYTECODE=1
           python3 -W error::ResourceWarning -m unittest discover -s ${./ddns} -v
@@ -174,6 +261,15 @@
           ./host-services.nix
           ./gpu-watchdog.nix
           ./services.nix
+          ./omniroute/omniroute.nix
+          {
+            services.omniroute = {
+              enable = true;
+              package = omniPackage;
+              releaseNarHash =
+                (builtins.fromJSON (builtins.readFile ./flake.lock)).nodes.omniroute-runtime.locked.narHash;
+            };
+          }
         ];
       };
     };

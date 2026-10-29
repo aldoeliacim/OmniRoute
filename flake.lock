@@ -68,12 +68,26 @@
         "type": "github"
       }
     },
+    "omniroute-runtime": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793277546,
+        "narHash": "sha256-9AhseU8/j9kNRIDn1cnfgGQWx4Gfb6qsLV+5fgotzUY=",
+        "path": "/cloud/hermes-dev/artifacts/omniroute/3.8.52-custom-c00169897-x86_64-public-manifests-20261029-01",
+        "type": "path"
+      },
+      "original": {
+        "path": "/cloud/hermes-dev/artifacts/omniroute/3.8.52-custom-c00169897-x86_64-public-manifests-20261029-01",
+        "type": "path"
+      }
+    },
     "root": {
       "inputs": {
         "disko": "disko",
         "nixpkgs": "nixpkgs",
         "nixpkgs-hardware": "nixpkgs-hardware",
-        "nixpkgs-prowlarr": "nixpkgs-prowlarr"
+        "nixpkgs-prowlarr": "nixpkgs-prowlarr",
+        "omniroute-runtime": "omniroute-runtime"
       }
     }
   },
