@@ -8,6 +8,29 @@
 import { fallbackToolCallId } from "../../helpers/toolCallHelper.ts";
 import { normalizeToolName, stripEmptyOptionalToolArgs } from "./pureHelpers.ts";
 
+type ChatDelta = Record<string, unknown>;
+type ChatChunk = Record<string, unknown> & {
+  choices?: Array<{ delta?: ChatDelta }>;
+};
+type ChatChunkResult = ChatChunk | ChatChunk[] | null;
+
+interface ToolSnapshotState {
+  toolCallIndex: number;
+  currentToolCallId?: unknown;
+  currentToolCallArgsBuffer?: string;
+  currentToolCallDeferred?: boolean;
+  incompleteReason?: unknown;
+  roleEmitted?: boolean;
+  chatId?: unknown;
+  created?: unknown;
+  model?: unknown;
+  toolSchemas?: Map<string, unknown>;
+  toolCallIdsSeen?: Set<unknown>;
+  finishReasonSent?: boolean;
+  finishReason?: unknown;
+  usage?: unknown;
+}
+
 /**
  * Resolve the terminal finish_reason for a Responses→Chat stream.
  *
@@ -23,7 +46,9 @@ import { normalizeToolName, stripEmptyOptionalToolArgs } from "./pureHelpers.ts"
  * guarded (tests/unit/response-openai-responses-purehelpers-split.test.ts) to have NO
  * state coupling at all.
  */
-export function computeFinishReason(state): "tool_calls" | "stop" | "length" | "content_filter" {
+export function computeFinishReason(
+  state: ToolSnapshotState
+): "tool_calls" | "stop" | "length" | "content_filter" {
   if ((state.toolCallIndex || 0) > 0 || state.currentToolCallId) return "tool_calls";
   // #15489: a `response.incomplete` terminal is a truncated turn, not a clean stop.
   if (state.incompleteReason === "max_output_tokens") return "length";
@@ -45,7 +70,10 @@ export function computeFinishReason(state): "tool_calls" | "stop" | "length" | "
 // Shared by both branches of withAssistantRoleOnFirstDelta below: stamps
 // role: "assistant" onto a single delta object when eligible, returning
 // whether it did so (used to short-circuit the array branch's loop).
-function setAssistantRoleIfEligible(state, delta) {
+function setAssistantRoleIfEligible(
+  state: ToolSnapshotState,
+  delta: ChatDelta | undefined
+): boolean {
   if (delta && typeof delta === "object" && !Array.isArray(delta)) {
     delta.role = "assistant";
     state.roleEmitted = true;
@@ -54,7 +82,10 @@ function setAssistantRoleIfEligible(state, delta) {
   return false;
 }
 
-export function withAssistantRoleOnFirstDelta(state, result) {
+export function withAssistantRoleOnFirstDelta(
+  state: ToolSnapshotState,
+  result: ChatChunkResult
+): ChatChunkResult {
   if (!result || state.roleEmitted) return result;
 
   // Handle arrays of chunks (e.g. synthesized from response.completed output[])
@@ -69,7 +100,7 @@ export function withAssistantRoleOnFirstDelta(state, result) {
   return result;
 }
 
-function baseChunk(state): Record<string, unknown> {
+function baseChunk(state: ToolSnapshotState): Record<string, unknown> {
   return {
     id: state.chatId,
     object: "chat.completion.chunk",
@@ -79,7 +110,7 @@ function baseChunk(state): Record<string, unknown> {
 }
 
 /** Resolve the arguments string to emit — may arrive as a string or object. */
-function resolveArgsStr(rawArgs, toolName, toolSchema): string {
+function resolveArgsStr(rawArgs: unknown, toolName: string, toolSchema: unknown): string {
   const argsToEmit = stripEmptyOptionalToolArgs(rawArgs, toolName, toolSchema);
   if (argsToEmit != null) {
     return typeof argsToEmit === "string" ? argsToEmit : JSON.stringify(argsToEmit);
@@ -97,7 +128,10 @@ function resolveArgsStr(rawArgs, toolName, toolSchema): string {
  * toolCallIndex), so downstream chunk math (computeFinishReason, subsequent
  * incremental events in the same turn) stays consistent.
  */
-function buildToolCallChunks(state, fcItem): Record<string, unknown>[] {
+function buildToolCallChunks(
+  state: ToolSnapshotState,
+  fcItem: Record<string, unknown>
+): Record<string, unknown>[] {
   const chunks: Record<string, unknown>[] = [];
   const callId = fcItem.call_id || fallbackToolCallId(state.toolCallIndex);
   const toolName = normalizeToolName(fcItem.name);
@@ -154,7 +188,7 @@ function buildToolCallChunks(state, fcItem): Record<string, unknown>[] {
 }
 
 /** Build the terminal chunk (finish_reason + usage) once all tool calls are synthesized. */
-export function buildFinalChunk(state): Record<string, unknown> {
+export function buildFinalChunk(state: ToolSnapshotState): Record<string, unknown> {
   state.finishReasonSent = true;
   const reason = computeFinishReason(state);
   state.finishReason = reason;
@@ -167,12 +201,6 @@ export function buildFinalChunk(state): Record<string, unknown> {
     finalChunk.usage = state.usage;
   }
   return finalChunk;
-}
-
-interface ToolSnapshotState {
-  toolCallIndex: number;
-  toolCallIdsSeen?: Set<unknown>;
-  finishReasonSent?: boolean;
 }
 
 /** Synthesize one unseen tool without finalizing, allowing ordered text/tool recovery. */
@@ -203,7 +231,10 @@ export function synthesizeCompletedToolItem(
  * synthesize (no un-seen function_call items, or finish_reason already sent)
  * — the caller falls through to its own default finish_reason handling.
  */
-export function synthesizeCompletedToolCalls(state, output): Record<string, unknown>[] | null {
+export function synthesizeCompletedToolCalls(
+  state: ToolSnapshotState,
+  output: unknown
+): Record<string, unknown>[] | null {
   const outputItems = Array.isArray(output) ? output : [];
   const synthesizedChunks = outputItems.flatMap((item: unknown) =>
     synthesizeCompletedToolItem(state, item)

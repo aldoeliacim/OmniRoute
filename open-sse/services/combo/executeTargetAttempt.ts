@@ -63,6 +63,7 @@ import {
   shouldRecordProviderBreakerFailure,
   isProviderCircuitOpenResult,
   isComboRequestScopedFailure as isScopedFailure,
+  isLocalResourcePressureResponse,
   shouldRecordModelLockoutForComboFailure,
   isLocalKeyPolicyBreachErrorBody,
   isLocalQueueCapacityErrorBody,
@@ -875,6 +876,9 @@ export async function executeTargetAttempt(
                 : undefined,
           }
         : undefined;
+    if (await isLocalResourcePressureResponse(result, structuredError)) {
+      return { ok: false, response: result };
+    }
     const scopedFailure = isScopedFailure(result, errorText, structuredError);
 
     // #8375: input-bound request-scoped failures (context_length_exceeded) are

@@ -283,33 +283,63 @@ function finishOk(
     params.responsePayloadFormat
   );
   const usage = extractUsage(body, params.provider);
-  const clientTranslate = translateNonStreamingClientResponse({
-    responseBody: body,
-    responsePayloadFormat: params.responsePayloadFormat,
-    clientResponseFormat: params.clientResponseFormat,
-    sourceFormat: params.sourceFormat,
-    provider: params.provider,
-    model: params.model,
-    requestBody: params.requestBody,
-    clientRequestBody: input.sourceBody ?? null,
-    historyMessages:
-      (input.translatedBody as { messages?: unknown[] } | null | undefined)?.messages ??
-      input.reasoningReplayHistory ??
+  let clientTranslate: ReturnType<typeof translateNonStreamingClientResponse>;
+  try {
+    clientTranslate = translateNonStreamingClientResponse({
+      responseBody: body,
+      responsePayloadFormat: params.responsePayloadFormat,
+      clientResponseFormat: params.clientResponseFormat,
+      sourceFormat: params.sourceFormat,
+      provider: params.provider,
+      model: params.model,
+      requestBody: params.requestBody,
+      clientRequestBody: input.sourceBody ?? null,
+      historyMessages:
+        (input.translatedBody as { messages?: unknown[] } | null | undefined)?.messages ??
+        input.reasoningReplayHistory ??
+        null,
+      responseToolNameMap,
+      customToolNames: input.customToolNames,
+      requestToolIdentityMap: input.requestToolIdentityMap ?? null,
+      reasoningCacheScope: input.reasoningCacheScope ?? null,
+      videoTranscriptSensitive: input.videoTranscriptSensitive,
+      clientHeaders: input.clientHeaders ?? null,
+      isClaudeCodeCompatible: input.isClaudeCodeCompatible ?? false,
+      // Same intent the streaming path computes in chatCore before building the
+      // SSE transform. Threading it here is what makes `stream:false` and
+      // `stream:true` agree on whether upstream reasoning may surface as a
+      // thinking block; the non-streaming converter used to never receive it.
+      requestedThinking: hasActiveClaudeThinking(input.sourceBody ?? {}),
+      phase: input.phase === "initial" ? "final" : "intermediate",
+    });
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    const code = "upstream_invalid_tool_arguments";
+    const result = legError(
+      502,
+      "Upstream returned invalid tool-call arguments; no tool call was forwarded",
+      undefined,
       null,
-    responseToolNameMap,
-    customToolNames: input.customToolNames,
-    requestToolIdentityMap: input.requestToolIdentityMap ?? null,
-    reasoningCacheScope: input.reasoningCacheScope ?? null,
-    videoTranscriptSensitive: input.videoTranscriptSensitive,
-    clientHeaders: input.clientHeaders ?? null,
-    isClaudeCodeCompatible: input.isClaudeCodeCompatible ?? false,
-    // Same intent the streaming path computes in chatCore before building the
-    // SSE transform. Threading it here is what makes `stream:false` and
-    // `stream:true` agree on whether upstream reasoning may surface as a
-    // thinking block; the non-streaming converter used to never receive it.
-    requestedThinking: hasActiveClaudeThinking(input.sourceBody ?? {}),
-    phase: input.phase === "initial" ? "final" : "intermediate",
-  });
+      code,
+      "server_error"
+    );
+    return {
+      kind: "error",
+      result,
+      usage,
+      receipt: buildReceipt(input, {
+        httpStatus: 502,
+        errorType: code,
+        usage,
+        termination: "provider_error",
+        latencyMs: Date.now() - params.startMs,
+        startedAt: params.startedAt,
+        endedAt: new Date().toISOString(),
+        connectionId: params.connectionId,
+        model: params.model,
+      }),
+    };
+  }
   const receipt = buildReceipt(input, {
     httpStatus: 200,
     errorType: null,

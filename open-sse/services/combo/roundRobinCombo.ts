@@ -92,6 +92,7 @@ import {
   clampComboDepth,
   clampGlobalAttempts,
   isComboRequestScopedFailure as isScopedFailure,
+  isLocalResourcePressureResponse,
   resolveDelayMs,
   comboModelNotFoundResponse,
   isStreamReadinessFailureErrorBody,
@@ -1107,6 +1108,9 @@ export async function handleRoundRobinCombo({
                       : undefined,
                 }
               : undefined;
+          if (await isLocalResourcePressureResponse(result, structuredError)) {
+            return result;
+          }
           const scopedFailure = isScopedFailure(result, errorText, structuredError);
           const fallbackResult = checkFallbackError(
             result.status,

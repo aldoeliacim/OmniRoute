@@ -9,7 +9,11 @@ import { errorResponse } from "../../utils/error.ts";
 import { buildContextBudgetResponse, readBudgetFailure } from "./budgetExhaustion.ts";
 import type { ComboDiagnostics } from "../../utils/error.ts";
 import { recordComboRequest } from "../comboMetrics.ts";
-import { resolveDelayMs, requestScopedReplayKey } from "./comboPredicates.ts";
+import {
+  resolveDelayMs,
+  requestScopedReplayKey,
+  isLocalResourcePressureResponse,
+} from "./comboPredicates.ts";
 import { qualityValidationFailure } from "./executeTargetClassify.ts";
 import { isRuntimeUnitAtConcurrencyCap } from "./runtimeUnitCapacity.ts";
 import { isQuotaExhaustionResponse, withQuotaExhaustionClassification } from "./quotaExhaustion.ts";
@@ -319,6 +323,7 @@ export async function executeRuntimeUnitCombo(args: {
         effectiveComboStrategy: effectiveStrategy,
         fallbackAttempts: fallbackCount,
       });
+      if (await isLocalResourcePressureResponse(response)) return { response, unit };
       lastResponse = response;
       if (response.ok) {
         if (unit.kind === "combo-ref") {

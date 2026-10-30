@@ -282,6 +282,7 @@ const REQUEST_SCOPED_UPSTREAM_ERROR_CODES: Record<string, true> = {
   context_window_exceeded: true,
   upstream_empty_response: true,
   upstream_response_failed: true,
+  upstream_invalid_tool_arguments: true,
   // Local combo per-target timer (targetTimeoutRunner) — not a connection health signal.
   combo_target_timeout: true,
   // Local limiter queue-capacity codes — not a provider/connection health signal.
@@ -355,6 +356,25 @@ export function shouldRecordModelLockoutForComboFailure(
 ): boolean {
   if (!requestScopedFailure) return true;
   return isComboTargetTimeoutFailure(error);
+}
+
+/** Local pressure affects every target; unlike upstream 503s it must stop fallback. */
+export async function isLocalResourcePressureResponse(
+  response: Response,
+  structuredError?: unknown
+): Promise<boolean> {
+  if (response.status !== 503) return false;
+  let error = structuredError;
+  if (error === undefined) {
+    try {
+      error = (await response.clone().json())?.error;
+    } catch {
+      return false;
+    }
+  }
+  if (!error || typeof error !== "object") return false;
+  const code = (error as { code?: unknown }).code;
+  return code === "resource_pressure" || code === "heap_pressure";
 }
 
 /** Request-scoped classification that also has access to the HTTP body. */
