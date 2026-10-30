@@ -18,7 +18,6 @@ import {
   selectLockoutCooldownMs,
 } from "../accountFallback.ts";
 import {
-  classifyMuseCodeSubscriptionEntitlement,
   errorResponse,
   isContentPolicyRefusalComboStopEnabled,
   logRetryHintUnreadable,
@@ -360,28 +359,6 @@ export async function executeTargetAttempt(
       failoverBeforeRetry: deps.config.failoverBeforeRetry,
     });
 
-    if (provider === "muse-code" && result.status === 403) {
-      let candidateBody: unknown = null;
-      try {
-        candidateBody = await result.clone().json();
-      } catch {
-        // Ordinary/unparseable 403s retain the existing retry and fallback policy.
-      }
-      const entitlement = classifyMuseCodeSubscriptionEntitlement({
-        provider,
-        status: result.status,
-        errorBody: candidateBody,
-      });
-      if (entitlement) {
-        return {
-          ok: false,
-          response: errorResponse(entitlement.status, entitlement.message, {
-            type: entitlement.type,
-            code: entitlement.code,
-          }),
-        };
-      }
-    }
 
     // Success — validate response quality before returning
     if (result.ok) {

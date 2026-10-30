@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 const { handleComboChat } = await import("../../open-sse/services/combo.ts");
-const { classifyMuseCodeSubscriptionEntitlement } = await import("../../open-sse/utils/error.ts");
+const { classifyMuseCodeSubscriptionEntitlement, parseUpstreamError } = await import(
+  "../../open-sse/utils/error.ts"
+);
 
 const UPSTREAM_MESSAGE =
   "This API key is billed to a Muse Code subscription. Muse Code subscriptions cover requests from the Muse Code client only. Use it in Muse Code, or use a pay-as-you-go API key for other clients.";
@@ -57,7 +59,37 @@ test("does not classify neighboring 403 cases", () => {
   }
 });
 
-test("parse -> provider -> combo returns one sanitized request-scoped error without retry or fallback", async () => {
+test("shared upstream boundary classifies exact bytes without consuming the original", async () => {
+  const response = upstream403();
+  const parsed = await parseUpstreamError(response, "muse-code");
+  assert.equal(parsed.errorCode, "muse_subscription_client_only");
+  assert.equal(parsed.errorType, "permission_error");
+  assert.equal(response.bodyUsed, false);
+  assert.deepEqual(await response.json(), { error: { message: UPSTREAM_MESSAGE } });
+});
+
+test("shared upstream boundary abandons oversized and stalled bodies", async () => {
+  const oversized = new Response("x".repeat(256 * 1024 + 1), { status: 403 });
+  const oversizedParsed = await parseUpstreamError(oversized, "muse-code");
+  assert.notEqual(oversizedParsed.errorCode, "muse_subscription_client_only");
+  assert.equal(oversized.bodyUsed, false);
+
+  const stalled = new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"error":{"message":"'));
+      },
+    }),
+    { status: 403 }
+  );
+  const started = Date.now();
+  const stalledParsed = await parseUpstreamError(stalled, "muse-code");
+  assert.notEqual(stalledParsed.errorCode, "muse_subscription_client_only");
+  assert.ok(Date.now() - started < 1_800);
+  assert.equal(stalled.bodyUsed, false);
+});
+
+test("combo preserves explicitly configured fallback after a typed Muse entitlement failure", async () => {
   const attempts: string[] = [];
   const response = await handleComboChat({
     body: { messages: [{ role: "user", content: "hello" }] },
@@ -65,16 +97,22 @@ test("parse -> provider -> combo returns one sanitized request-scoped error with
       name: "muse-entitlement",
       strategy: "priority",
       models: ["muse-code/llama-primary", "openai/fallback"],
-      config: { maxRetries: 2, maxSetRetries: 1, retryDelayMs: 0, setRetryDelayMs: 0 },
+      config: { maxRetries: 0, maxSetRetries: 0, retryDelayMs: 0, setRetryDelayMs: 0 },
     },
     handleSingleModel: async (_body, modelStr) => {
       attempts.push(modelStr);
       return modelStr.startsWith("muse-code/")
-        ? upstream403()
-        : new Response(JSON.stringify({ choices: [{ message: { content: "paid fallback" } }] }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
+        ? new Response(
+            JSON.stringify({
+              error: {
+                message: "Muse subscription credential is unavailable to this client",
+                type: "permission_error",
+                code: "muse_subscription_client_only",
+              },
+            }),
+            { status: 403, headers: { "content-type": "application/json" } }
+          )
+        : Response.json({ choices: [{ message: { content: "configured fallback" } }] });
     },
     isModelAvailable: async () => true,
     log: log(),
@@ -82,14 +120,6 @@ test("parse -> provider -> combo returns one sanitized request-scoped error with
     allCombos: null,
   });
 
-  assert.equal(response.status, 403);
-  assert.deepEqual(attempts, ["muse-code/llama-primary"]);
-  assert.deepEqual(await response.json(), {
-    error: {
-      message:
-        "This Muse Code subscription key is restricted to the Muse Code client. Use it in Muse Code, or configure a pay-as-you-go Meta Model API key for OmniRoute.",
-      type: "permission_error",
-      code: "muse_subscription_client_only",
-    },
-  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(attempts, ["muse-code/llama-primary", "openai/fallback"]);
 });

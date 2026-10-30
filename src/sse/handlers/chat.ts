@@ -2513,6 +2513,25 @@ async function handleSingleModelChat(
         continue;
       }
 
+      // This credential remains valid for the Muse CLI. Keep account/provider
+      // health untouched, but do not select the same ineligible connection
+      // again during this request; an explicitly configured sibling may run.
+      if (
+        provider === "muse-code" &&
+        result.status === 403 &&
+        result.errorCode === "muse_subscription_client_only"
+      ) {
+        if (!hasForcedConnection) {
+          excludedConnectionIds.add(credentials.connectionId);
+          lastError = result.error;
+          lastStatus = result.status;
+          requestRetryLastError = result.error;
+          requestRetryLastStatus = result.status;
+          continue;
+        }
+        return withSelectedConnectionHeader(result.response, credentials.connectionId);
+      }
+
       // Emergency fallback for budget exhaustion (402 / billing / quota keywords):
       // reroute to a free model (default provider/model: nvidia + openai/gpt-oss-120b) exactly once.
       // Combo targets never emergency-hop: the combo is the operator's fallback policy
