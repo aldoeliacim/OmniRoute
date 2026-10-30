@@ -125,6 +125,40 @@ for (const stream of [false, true]) {
   });
 }
 
+test("handleChat excludes the failed selected connection and uses an allowed configured sibling", async () => {
+  await seedMuse("selected", "muse-selected", 1);
+  await seedMuse("sibling", "muse-sibling", 2);
+  const requests: string[] = [];
+  globalThis.fetch = async (_input, init?: RequestInit) => {
+    const auth = new Headers(init?.headers).get("authorization") || "";
+    requests.push(auth);
+    if (auth.includes("muse-selected")) {
+      return entitlementResponse();
+    }
+    return Response.json({
+      id: "resp_ok",
+      object: "response",
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "sibling ok", annotations: [] }],
+        },
+      ],
+      usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+    });
+  };
+
+  const response = await h.handleChat(request(false));
+
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /sibling ok/);
+  assert.equal(requests.length, 2);
+  assert.ok(requests[0].includes("muse-selected"));
+  assert.ok(requests[1].includes("muse-sibling"));
+});
+
 test("forced Muse connection returns its entitlement refusal without rotating or mutating persistent health", async () => {
   const selectedId = await seedMuse("selected", "muse-selected", 1);
   await seedMuse("sibling", "muse-sibling", 2);
@@ -136,9 +170,7 @@ test("forced Muse connection returns its entitlement refusal without rotating or
     return entitlementResponse();
   };
 
-  const response = await h.handleChat(
-    request(false, { "x-omniroute-connection": selectedId })
-  );
+  const response = await h.handleChat(request(false, { "x-omniroute-connection": selectedId }));
   const body = await response.json();
   const selectedAfter = persistedConnection(selectedId);
 
@@ -155,45 +187,53 @@ test("forced Muse connection returns its entitlement refusal without rotating or
   assert.equal(selectedAfter.last_refresh_at, selectedBefore.last_refresh_at);
 });
 
-test("exhausted Muse siblings preserve the final typed refusal and persistent account state", async () => {
-  const selectedId = await seedMuse("selected", "muse-selected", 1);
-  const siblingId = await seedMuse("sibling", "muse-sibling", 2);
-  const before = new Map([
-    [selectedId, persistedConnection(selectedId)],
-    [siblingId, persistedConnection(siblingId)],
-  ]);
-  const requests: string[] = [];
-  globalThis.fetch = async (_input, init?: RequestInit) => {
-    requests.push(new Headers(init?.headers).get("authorization") || "");
-    return entitlementResponse();
-  };
+for (const stream of [false, true]) {
+  test(`exhausted Muse siblings preserve the final typed refusal and persistent account state for ${stream ? "stream" : "nonstream"}`, async () => {
+    const selectedId = await seedMuse("selected", "muse-selected", 1);
+    const siblingId = await seedMuse("sibling", "muse-sibling", 2);
+    const before = new Map([
+      [selectedId, persistedConnection(selectedId)],
+      [siblingId, persistedConnection(siblingId)],
+    ]);
+    const requests: string[] = [];
+    globalThis.fetch = async (_input, init?: RequestInit) => {
+      requests.push(new Headers(init?.headers).get("authorization") || "");
+      return entitlementResponse();
+    };
 
-  const response = await h.handleChat(request(false));
-  const body = await response.json();
+    const response = await h.handleChat(request(stream));
+    const text = await response.text();
 
-  assert.equal(response.status, 403);
-  assert.equal(body.error.type, "permission_error");
-  assert.equal(body.error.code, "permission_denied");
-  assert.deepEqual(requests.map((auth) => auth.replace("Bearer ", "")), [
-    "muse-selected",
-    "muse-sibling",
-  ]);
-  for (const id of [selectedId, siblingId]) {
-    const previous = before.get(id);
-    const current = persistedConnection(id);
-    assert.equal(current.updated_at, previous.updated_at, `${id} updated_at`);
-    assert.equal(current.last_used_at, previous.last_used_at, `${id} last_used_at`);
-    assert.equal(
-      current.rate_limited_until,
-      previous.rate_limited_until,
-      `${id} rate_limited_until`
+    assert.equal(response.status, 403);
+    assert.deepEqual(JSON.parse(text), {
+      error: {
+        message:
+          "[403]: This Muse Code subscription key is restricted to the Muse Code client. Use it in Muse Code, or configure a pay-as-you-go Meta Model API key for OmniRoute.",
+        type: "permission_error",
+        code: "permission_denied",
+      },
+    });
+    assert.deepEqual(
+      requests.map((auth) => auth.replace("Bearer ", "")),
+      ["muse-selected", "muse-sibling"]
     );
-    assert.equal(current.backoff_level, previous.backoff_level, `${id} backoff_level`);
-    assert.equal(current.test_status, previous.test_status, `${id} test_status`);
-    assert.equal(current.is_active, previous.is_active, `${id} is_active`);
-    assert.equal(current.last_refresh_at, previous.last_refresh_at, `${id} last_refresh_at`);
-  }
-});
+    for (const id of [selectedId, siblingId]) {
+      const previous = before.get(id);
+      const current = persistedConnection(id);
+      assert.equal(current.updated_at, previous.updated_at, `${id} updated_at`);
+      assert.equal(current.last_used_at, previous.last_used_at, `${id} last_used_at`);
+      assert.equal(
+        current.rate_limited_until,
+        previous.rate_limited_until,
+        `${id} rate_limited_until`
+      );
+      assert.equal(current.backoff_level, previous.backoff_level, `${id} backoff_level`);
+      assert.equal(current.test_status, previous.test_status, `${id} test_status`);
+      assert.equal(current.is_active, previous.is_active, `${id} is_active`);
+      assert.equal(current.last_refresh_at, previous.last_refresh_at, `${id} last_refresh_at`);
+    }
+  });
+}
 
 test("streaming handleChat completes from an allowed sibling after Muse entitlement refusal", async () => {
   await seedMuse("selected", "muse-selected", 1);
@@ -212,8 +252,8 @@ test("streaming handleChat completes from an allowed sibling after Muse entitlem
 
   assert.equal(response.status, 200);
   assert.match(body, /stream sibling ok/);
-  assert.deepEqual(requests.map((auth) => auth.replace("Bearer ", "")), [
-    "muse-selected",
-    "muse-sibling",
-  ]);
+  assert.deepEqual(
+    requests.map((auth) => auth.replace("Bearer ", "")),
+    ["muse-selected", "muse-sibling"]
+  );
 });
