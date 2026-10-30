@@ -63,30 +63,40 @@ test("missing local output fails closed before transport", async () => {
   assert.match(result.text, /missing its output/i);
 });
 
-test("valid pair and empty-object arguments reach the transport boundary", async () => {
-  await seedConnection("codex", {
-    apiKey: "synthetic-codex-token",
-    providerSpecificData: { planType: "plus" },
-  });
-  let upstreamAttempts = 0;
-  globalThis.fetch = async () => {
-    upstreamAttempts++;
-    return new Response(JSON.stringify({ id: "resp_ok", object: "response", status: "completed", output: [] }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
+for (const stream of [false, true]) {
+  test(`valid function and custom pairs preserve executor wire bytes for stream=${stream}`, async () => {
+    await seedConnection("codex", {
+      apiKey: "synth...en",
+      providerSpecificData: { planType: "plus" },
     });
-  };
-  const response = await handleChat(buildRequest({
-    url: "http://localhost/v1/responses",
-    body: {
-      model: "codex/gpt-5.6-sol",
-      input: [
-        { type: "function_call", call_id: "call_ok", name: "lookup", arguments: "{}" },
-        { type: "function_call_output", call_id: "call_ok", output: "ok" },
-      ],
-      stream: false,
-    },
-  }));
-  assert.equal(response.status, 200);
-  assert.equal(upstreamAttempts, 1);
-});
+    const input = [
+      { type: "function_call", call_id: "call_ok", name: "lookup", arguments: "{}" },
+      { type: "custom_tool_call", call_id: "custom_ok", name: "apply_patch", input: "raw; not JSON" },
+      { type: "function_call_output", call_id: "call_ok", output: "function result" },
+      { type: "custom_tool_call_output", call_id: "custom_ok", output: "custom result" },
+    ];
+    let wireBody: Record<string, unknown> | undefined;
+    globalThis.fetch = async (_input, init) => {
+      wireBody = JSON.parse(String(init?.body));
+      if (stream) {
+        return new Response(
+          'data: {"type":"response.completed","response":{"id":"resp_ok","object":"response","status":"completed","output":[]}}\n\ndata: [DONE]\n\n',
+          { status: 200, headers: { "content-type": "text/event-stream" } }
+        );
+      }
+      return new Response(JSON.stringify({ id: "resp_ok", object: "response", status: "completed", output: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const response = await handleChat(buildRequest({
+      url: "http://localhost/v1/responses",
+      body: { model: "codex/gpt-5.6-sol", input, stream },
+    }));
+    const responseText = await response.text();
+    assert.equal(response.status, 200);
+    assert.deepEqual(wireBody?.input, input);
+    assert.equal(wireBody?.stream, true, "Codex executor always uses its streaming upstream transport");
+    assert.match(responseText, stream ? /response\.completed/ : /"status":"completed"/);
+  });
+}
