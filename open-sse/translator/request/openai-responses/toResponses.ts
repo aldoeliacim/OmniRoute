@@ -10,7 +10,7 @@ import {
 } from "../../../utils/reasoningPlaceholder.ts";
 import { getReadableReasoningValue } from "../../../utils/reasoningFields.ts";
 import { generateToolCallId } from "../../helpers/toolCallHelper.ts";
-import { coerceToolCallArguments } from "../../helpers/toolArguments.ts";
+import { coerceHistoricalToolCallArguments, coerceToolCallArguments } from "../../helpers/toolArguments.ts";
 import { chatStrictForResponses } from "../../helpers/toolStrict.ts";
 import {
   JsonRecord,
@@ -146,6 +146,7 @@ export function openaiToOpenAIResponsesRequest(
     result.store = false;
   }
 
+  if (root.previous_response_id !== undefined) result.previous_response_id = root.previous_response_id;
   const input = result.input as JsonRecord[];
 
   // Extract first system message as instructions
@@ -332,7 +333,7 @@ export function openaiToOpenAIResponsesRequest(
             type: "function_call",
             call_id: clampCallId(toString(toolCall.id).trim() || generateToolCallId()),
             name: fnName,
-            arguments: coerceToolCallArguments(fn.arguments),
+            arguments: coerceHistoricalToolCallArguments(fn.arguments, toString(toolCall.id).trim()),
             status: "completed",
           });
         }
@@ -394,9 +395,12 @@ export function openaiToOpenAIResponsesRequest(
       )
       .map((item: { type?: string; call_id?: string }) => item.call_id)
   );
+  const hasPreviousResponse = typeof root.previous_response_id === "string" && root.previous_response_id.trim() !== "";
   const orphanFilteredInput = input.filter((item: { type?: string; call_id?: string }) => {
     if (item.type === "function_call_output" && item.call_id) {
-      return knownCallIds.has(item.call_id);
+      if (knownCallIds.has(item.call_id) || hasPreviousResponse) return true;
+      const error = new Error(`Tool output ${item.call_id} does not match a local tool call`) as Error & { statusCode: number; errorType: string };
+      error.statusCode = 400; error.errorType = "invalid_tool_call_output"; throw error;
     }
     return true;
   });
@@ -419,15 +423,7 @@ export function openaiToOpenAIResponsesRequest(
   const pairedInput: JsonRecord[] = [];
   for (const item of orphanFilteredInput as Array<{ type?: string; call_id?: string }>) {
     pairedInput.push(item);
-    if (item.type === "function_call" && item.call_id && !pairedOutputCallIds.has(item.call_id)) {
-      pairedInput.push({
-        type: "function_call_output",
-        call_id: item.call_id,
-        output: "",
-        status: "completed",
-      });
-      pairedOutputCallIds.add(item.call_id);
-    }
+
   }
   result.input = pairedInput;
 
