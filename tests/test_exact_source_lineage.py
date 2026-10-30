@@ -39,6 +39,31 @@ def test_path_traversal():
       try: m.safe_rel(p); assert False
       except ValueError: pass
 
-def test_terminal_map_normalization_only():
-    assert m.normalized_js(b"x\n//# sourceMappingURL=x.map\n")==b"x"
-    assert m.normalized_js(b"//# sourceMappingURL=x.map\nx")!=b"x"
+def test_terminal_map_normalization_preserves_preceding_lf():
+    assert m.normalized_js(b"x\n//# sourceMappingURL=x.map\n") == b"x\n"
+
+
+def test_map_normalization_without_annotation_is_identity():
+    raw = b"x\n"
+    assert m.normalized_js(raw) == raw
+
+
+def test_terminal_map_normalization_preserves_preceding_crlf():
+    assert m.normalized_js(b"x\r\n//# sourceMappingURL=x.map\r\n") == b"x\r\n"
+
+
+def test_embedded_map_annotation_is_not_removed():
+    raw = b"//# sourceMappingURL=x.map\nx"
+    assert m.normalized_js(raw) == raw
+
+
+def test_only_final_annotation_is_removed_when_doubled():
+    raw = b"x\n//# sourceMappingURL=first.map\n//# sourceMappingURL=second.map\n"
+    assert m.normalized_js(raw) == b"x\n//# sourceMappingURL=first.map\n"
+
+
+def test_one_byte_mutation_changes_raw_and_normalized_hashes():
+    original = b"x\n//# sourceMappingURL=x.map\n"
+    mutated = b"y\n//# sourceMappingURL=x.map\n"
+    assert m.sha(original) != m.sha(mutated)
+    assert m.sha(m.normalized_js(original)) != m.sha(m.normalized_js(mutated))

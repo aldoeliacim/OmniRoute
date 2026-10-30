@@ -92,8 +92,9 @@ def safe_rel(path: str) -> str:
     return str(p)
 
 def normalized_js(b: bytes) -> bytes:
-    # Only the terminal sourceMappingURL annotation is ignored.
-    return re.sub(br'(?:\r?\n)?//# sourceMappingURL=[^\r\n]*\s*\Z',b'',b)
+    # Match the association contract exactly: remove only the final annotation
+    # and its own line terminator, retaining the preceding line terminator.
+    return re.sub(br'//# sourceMappingURL=[^\r\n]*(?:\r\n|\n)?\Z', b'', b)
 
 def tar_members(path: Path):
     with tarfile.open(path,"r:*") as t:
