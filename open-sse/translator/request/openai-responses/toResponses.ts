@@ -406,12 +406,9 @@ export function openaiToOpenAIResponsesRequest(
   });
   result.input = orphanFilteredInput;
 
-  // Mirror of the filter above: a `function_call` whose output never arrived
-  // (truncated history, client crash mid-tool-loop) makes strict Responses
-  // upstreams reject the whole request with 400 "No tool output found for
-  // function call <id>". Pair every unpaired call with a synthesized empty
-  // output in place rather than dropping the call, so the model still sees
-  // that the call happened and the caller's history stays intact (#15216).
+  // Reject incomplete local history before dispatch. A remote continuation may
+  // legitimately provide outputs for calls retained by previous_response_id.
+  // Never synthesize a successful empty output: that falsely reports completion.
   const pairedInput: JsonRecord[] = [];
   for (const item of orphanFilteredInput as Array<{ type?: string; call_id?: string }>) {
     pairedInput.push(item);
