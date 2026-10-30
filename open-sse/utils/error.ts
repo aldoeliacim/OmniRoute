@@ -15,7 +15,7 @@ import { isFeatureFlagEnabled } from "@/shared/utils/featureFlags";
 import { resolveRetryAfterInstant } from "./retryAfterInstant.ts";
 import { parseAntigravityRetryTime, parseProseRetryDelayMs } from "./proseRetryDelay.ts";
 import { parseDetailedRetryHintFromJsonBody } from "../services/retryAfterJson.ts";
-import { readBoundedResponseOutcome } from "./emptyTurnRetry.ts";
+import { readBoundedErrorBody } from "./boundedErrorBody.ts";
 
 export { parseRetryAfterHeader, resolveRetryAfterInstant } from "./retryAfterInstant.ts";
 export { parseAntigravityRetryTime, parseProseRetryDelayMs };
@@ -857,11 +857,9 @@ export async function parseUpstreamError(response: Response, provider: string | 
   let rawText = "";
 
   try {
-    const outcome = await readBoundedResponseOutcome(response, 256 * 1024, 1_000, {
-      maxTotalMs: 2_000,
-    });
-    if (outcome.kind !== "text") throw new Error(`unreadable upstream body: ${outcome.kind}`);
-    const text = outcome.text;
+    const bounded = await readBoundedErrorBody(response);
+    if (bounded.kind !== "text") throw new Error(`bounded error body ${bounded.kind}`);
+    const text = bounded.text;
     rawText = text;
     responseBody = normalizePayloadForLog(text);
 
@@ -882,6 +880,16 @@ export async function parseUpstreamError(response: Response, provider: string | 
           : `Upstream error: ${response.status}`;
       errorCode = extracted.errorCode;
       errorType = extracted.errorType;
+      const museEntitlement = classifyMuseCodeSubscriptionEntitlement({
+        provider,
+        status: response.status,
+        errorBody: parsed,
+      });
+      if (museEntitlement) {
+        message = museEntitlement.message;
+        errorCode = museEntitlement.code;
+        errorType = museEntitlement.type;
+      }
     } catch {
       message = text;
     }
@@ -901,16 +909,7 @@ export async function parseUpstreamError(response: Response, provider: string | 
     errorCode = safety.code;
     errorType = "invalid_request_error";
   }
-  const museEntitlement = classifyMuseCodeSubscriptionEntitlement({
-    provider,
-    status: response.status,
-    errorBody: responseBody,
-  });
-  if (museEntitlement) {
-    message = museEntitlement.message;
-    errorCode = museEntitlement.code;
-    errorType = museEntitlement.type;
-  }
+
   const messageStr = message;
 
   const retryAfterHeader = response.headers?.get?.("retry-after");

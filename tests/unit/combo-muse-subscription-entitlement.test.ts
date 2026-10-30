@@ -5,6 +5,7 @@ const { handleComboChat } = await import("../../open-sse/services/combo.ts");
 const { classifyMuseCodeSubscriptionEntitlement, parseUpstreamError } = await import(
   "../../open-sse/utils/error.ts"
 );
+const { readBoundedErrorBody } = await import("../../open-sse/utils/boundedErrorBody.ts");
 
 const UPSTREAM_MESSAGE =
   "This API key is billed to a Muse Code subscription. Muse Code subscriptions cover requests from the Muse Code client only. Use it in Muse Code, or use a pay-as-you-go API key for other clients.";
@@ -59,20 +60,22 @@ test("does not classify neighboring 403 cases", () => {
   }
 });
 
-test("shared upstream boundary classifies exact bytes without consuming the original", async () => {
+test("generic upstream parser classifies Muse entitlement and consumes its input", async () => {
   const response = upstream403();
   const parsed = await parseUpstreamError(response, "muse-code");
   assert.equal(parsed.errorCode, "muse_subscription_client_only");
   assert.equal(parsed.errorType, "permission_error");
-  assert.equal(response.bodyUsed, false);
-  assert.deepEqual(await response.json(), { error: { message: UPSTREAM_MESSAGE } });
+  assert.equal(response.bodyUsed, true);
 });
 
-test("shared upstream boundary abandons oversized and stalled bodies", async () => {
-  const oversized = new Response("x".repeat(256 * 1024 + 1), { status: 403 });
-  const oversizedParsed = await parseUpstreamError(oversized, "muse-code");
-  assert.notEqual(oversizedParsed.errorCode, "muse_subscription_client_only");
-  assert.equal(oversized.bodyUsed, false);
+test("error body custody consumes the body and fails closed on bounds", async () => {
+  const exact = upstream403();
+  assert.equal((await readBoundedErrorBody(exact)).kind, "text");
+  assert.equal(exact.bodyUsed, true);
+
+  const oversized = new Response("x".repeat(64 * 1024 + 1), { status: 403 });
+  assert.equal((await readBoundedErrorBody(oversized)).kind, "overflow");
+  assert.equal(oversized.bodyUsed, true);
 
   const stalled = new Response(
     new ReadableStream<Uint8Array>({
@@ -82,11 +85,12 @@ test("shared upstream boundary abandons oversized and stalled bodies", async () 
     }),
     { status: 403 }
   );
-  const started = Date.now();
-  const stalledParsed = await parseUpstreamError(stalled, "muse-code");
-  assert.notEqual(stalledParsed.errorCode, "muse_subscription_client_only");
-  assert.ok(Date.now() - started < 1_800);
-  assert.equal(stalled.bodyUsed, false);
+  assert.equal((await readBoundedErrorBody(stalled, { timeoutMs: 100 })).kind, "timeout");
+  assert.equal(stalled.bodyUsed, true);
+
+  const controller = new AbortController();
+  controller.abort();
+  assert.equal((await readBoundedErrorBody(upstream403(), { signal: controller.signal })).kind, "aborted");
 });
 
 test("combo preserves explicitly configured fallback after a typed Muse entitlement failure", async () => {

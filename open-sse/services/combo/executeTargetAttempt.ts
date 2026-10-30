@@ -116,6 +116,7 @@ import {
   isReadinessFailure,
 } from "./emptyContentRetry.ts";
 import { isEmptyStreamSiblingRecoveryEnabled } from "../streamRecovery.ts";
+import { readBoundedErrorBody } from "../../utils/boundedErrorBody.ts";
 
 export async function executeTargetAttempt(
   opts: ExecuteTargetAttemptOptions
@@ -358,7 +359,6 @@ export async function executeTargetAttempt(
       effectiveComboStrategy: deps.strategy,
       failoverBeforeRetry: deps.config.failoverBeforeRetry,
     });
-
 
     // Success — validate response quality before returning
     if (result.ok) {
@@ -722,7 +722,9 @@ export async function executeTargetAttempt(
     try {
       const cloned = result.clone();
       try {
-        const text = await cloned.text();
+        const bounded = await readBoundedErrorBody(cloned);
+        if (bounded.kind !== "text") throw new Error(`bounded error body ${bounded.kind}`);
+        const text = bounded.text;
         bodyText = text;
         if (text) {
           errorText = text.substring(0, 500);

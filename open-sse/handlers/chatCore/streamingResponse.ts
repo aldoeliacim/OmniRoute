@@ -55,11 +55,13 @@ import {
   buildErrorBody,
   createErrorResult,
   parseUpstreamError,
+
   formatProviderError,
   projectPublicErrorIdentifier,
   sanitizeErrorMessage,
   sanitizeUpstreamDetails,
 } from "../../utils/error.ts";
+
 
 import { HTTP_STATUS, ANTIGRAVITY_PRE_RESPONSE_TIMEOUT_CODE } from "../../config/constants.ts";
 import { applyStatusRestatement } from "../../config/upstreamStatusRestatement.ts";
@@ -824,6 +826,7 @@ export async function runStreamingResponse(deps: StreamingDeps) {
       upstreamErrorBody = details.responseBody;
       upstreamErrorCode = typeof details.errorCode === "string" ? details.errorCode : undefined;
       upstreamErrorType = typeof details.errorType === "string" ? details.errorType : undefined;
+
     }
 
     // Gateways like agentrouter misstate temporary quota exhaustion as 403/400,
