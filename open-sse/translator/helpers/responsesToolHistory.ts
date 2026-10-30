@@ -26,7 +26,7 @@ function requireCallId(item: JsonRecord): string {
   if (typeof item.call_id !== "string" || item.call_id.trim() === "") {
     invalid("Tool history item requires a valid non-blank call_id");
   }
-  return item.call_id.trim();
+  return item.call_id;
 }
 
 function expectedOutputType(callType: ToolCallType): ToolOutputType {

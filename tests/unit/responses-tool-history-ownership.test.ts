@@ -52,6 +52,13 @@ test("rejects output with the wrong tool type", () => {
   );
 });
 
+test("matches call_id by exact wire bytes without trimming", () => {
+  assert.throws(
+    () => validate([functionCall(" call-1"), functionOutput("call-1 ")]),
+    /does not match a local tool call/i
+  );
+});
+
 test("rejects a local output that precedes its call", () => {
   assert.throws(
     () => validate([functionOutput("later"), functionCall("later")]),
