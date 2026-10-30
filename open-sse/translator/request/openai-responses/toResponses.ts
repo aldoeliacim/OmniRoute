@@ -412,14 +412,6 @@ export function openaiToOpenAIResponsesRequest(
   // function call <id>". Pair every unpaired call with a synthesized empty
   // output in place rather than dropping the call, so the model still sees
   // that the call happened and the caller's history stays intact (#15216).
-  const pairedOutputCallIds = new Set(
-    orphanFilteredInput
-      .filter(
-        (item: { type?: string; call_id?: string }) =>
-          item.type === "function_call_output" && item.call_id
-      )
-      .map((item: { type?: string; call_id?: string }) => item.call_id)
-  );
   const pairedInput: JsonRecord[] = [];
   for (const item of orphanFilteredInput as Array<{ type?: string; call_id?: string }>) {
     pairedInput.push(item);
