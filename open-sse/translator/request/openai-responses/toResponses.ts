@@ -399,8 +399,7 @@ export function openaiToOpenAIResponsesRequest(
   const orphanFilteredInput = input.filter((item: { type?: string; call_id?: string }) => {
     if (item.type === "function_call_output" && item.call_id) {
       if (knownCallIds.has(item.call_id) || hasPreviousResponse) return true;
-      const error = new Error(`Tool output ${item.call_id} does not match a local tool call`) as Error & { statusCode: number; errorType: string };
-      error.statusCode = 400; error.errorType = "invalid_tool_call_output"; throw error;
+      return false;
     }
     return true;
   });
