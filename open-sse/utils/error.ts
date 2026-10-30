@@ -36,6 +36,37 @@ interface ErrorResponseBody {
   upstream_details?: Record<string, unknown> | null; // sanitized upstream provider body
 }
 
+const MUSE_CODE_SUBSCRIPTION_CLIENT_ONLY_MESSAGE =
+  "This API key is billed to a Muse Code subscription. Muse Code subscriptions cover requests from the Muse Code client only. Use it in Muse Code, or use a pay-as-you-go API key for other clients.";
+
+export function classifyMuseCodeSubscriptionEntitlement(input: {
+  provider: unknown;
+  status: unknown;
+  errorBody: unknown;
+}): {
+  status: 403;
+  message: string;
+  type: "permission_error";
+  code: "muse_subscription_client_only";
+} | null {
+  if (input.provider !== "muse-code" || input.status !== 403) return null;
+  if (!input.errorBody || typeof input.errorBody !== "object" || Array.isArray(input.errorBody)) {
+    return null;
+  }
+  const error = (input.errorBody as { error?: unknown }).error;
+  if (!error || typeof error !== "object" || Array.isArray(error)) return null;
+  if ((error as { message?: unknown }).message !== MUSE_CODE_SUBSCRIPTION_CLIENT_ONLY_MESSAGE) {
+    return null;
+  }
+  return {
+    status: 403,
+    message:
+      "This Muse Code subscription key is restricted to the Muse Code client. Use it in Muse Code, or configure a pay-as-you-go Meta Model API key for OmniRoute.",
+    type: "permission_error",
+    code: "muse_subscription_client_only",
+  };
+}
+
 /** Optional caller classification; when set, wins over status-derived defaults. */
 export type ErrorBodyClassification = {
   type?: string;
@@ -213,6 +244,7 @@ const SAFE_PUBLIC_ERROR_IDENTIFIERS = new Set([
   "missing_tool_use_id",
   "mixed_tool_narrative",
   "model_cooldown",
+  "muse_subscription_client_only",
   "model_excluded",
   "model_lockout",
   "model_not_found",
