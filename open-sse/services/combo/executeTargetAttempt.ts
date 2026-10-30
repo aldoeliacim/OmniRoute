@@ -722,9 +722,16 @@ export async function executeTargetAttempt(
     try {
       const cloned = result.clone();
       try {
-        const bounded = await readBoundedErrorBody(cloned);
-        if (bounded.kind !== "text") throw new Error(`bounded error body ${bounded.kind}`);
-        const text = bounded.text;
+        const text =
+          provider === "muse-code"
+            ? await (async () => {
+                const bounded = await readBoundedErrorBody(cloned);
+                if (bounded.kind !== "text") {
+                  throw new Error(`bounded error body ${bounded.kind}`);
+                }
+                return bounded.text;
+              })()
+            : await cloned.text();
         bodyText = text;
         if (text) {
           errorText = text.substring(0, 500);

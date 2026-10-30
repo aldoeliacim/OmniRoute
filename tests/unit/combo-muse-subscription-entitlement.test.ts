@@ -68,6 +68,35 @@ test("generic upstream parser classifies Muse entitlement and consumes its input
   assert.equal(response.bodyUsed, true);
 });
 
+test("non-Muse parser preserves large explicit safety errors and retry hints", async () => {
+  const padding = "x".repeat(64 * 1024);
+  const safety = await parseUpstreamError(
+    new Response(
+      JSON.stringify({
+        error: {
+          message: `${padding} explicit refusal`,
+          type: "invalid_request_error",
+          code: "content_policy_violation",
+        },
+      }),
+      { status: 400, headers: { "content-type": "application/json" } }
+    ),
+    "openai"
+  );
+  assert.equal(safety.errorCode, "content_policy_violation");
+  assert.equal(safety.errorType, "invalid_request_error");
+
+  const retry = await parseUpstreamError(
+    new Response(
+      JSON.stringify({ error: { message: `${padding} quota` } }),
+      { status: 429, headers: { "content-type": "application/json", "retry-after": "61" } }
+    ),
+    "openai"
+  );
+  assert.equal(retry.retryAfterMs, 61_000);
+  assert.match(retry.message, /quota$/);
+});
+
 test("error body custody consumes the body and fails closed on bounds", async () => {
   const exact = upstream403();
   assert.equal((await readBoundedErrorBody(exact)).kind, "text");

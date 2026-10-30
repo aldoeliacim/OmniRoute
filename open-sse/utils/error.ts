@@ -857,9 +857,14 @@ export async function parseUpstreamError(response: Response, provider: string | 
   let rawText = "";
 
   try {
-    const bounded = await readBoundedErrorBody(response);
-    if (bounded.kind !== "text") throw new Error(`bounded error body ${bounded.kind}`);
-    const text = bounded.text;
+    const text =
+      provider === "muse-code"
+        ? await (async () => {
+            const bounded = await readBoundedErrorBody(response);
+            if (bounded.kind !== "text") throw new Error(`bounded error body ${bounded.kind}`);
+            return bounded.text;
+          })()
+        : await response.text();
     rawText = text;
     responseBody = normalizePayloadForLog(text);
 

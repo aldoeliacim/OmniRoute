@@ -595,6 +595,23 @@ export async function runStreamingResponse(deps: StreamingDeps) {
   let parsedMessage = "";
   let parsedRetryAfterMs: number | null = null;
   let upstreamErrorBody: unknown = null;
+  let upstreamErrorCode: string | undefined;
+  let upstreamErrorType: string | undefined;
+
+  if (provider === "muse-code" && providerResponse.status === HTTP_STATUS.FORBIDDEN) {
+    const museError = await parseUpstreamError(providerResponse.clone(), provider);
+    if (museError.errorCode === "muse_subscription_client_only") {
+      upstreamErrorParsed = true;
+      parsedStatusCode = museError.statusCode;
+      parsedMessage = museError.message;
+      parsedRetryAfterMs = museError.retryAfterMs;
+      upstreamErrorBody = museError.responseBody;
+      upstreamErrorCode =
+        typeof museError.errorCode === "string" ? museError.errorCode : undefined;
+      upstreamErrorType =
+        typeof museError.errorType === "string" ? museError.errorType : undefined;
+    }
+  }
 
   // Track whether stream_options was present and stripped — if so, 401/403 after
   // that may be from the modification rather than a genuine auth failure, so we
@@ -613,6 +630,7 @@ export async function runStreamingResponse(deps: StreamingDeps) {
   if (
     (providerResponse.status === HTTP_STATUS.UNAUTHORIZED ||
       providerResponse.status === HTTP_STATUS.FORBIDDEN) &&
+    !upstreamErrorParsed &&
     !hadStreamOptions && // Skip refresh if failure may be from stream_options removal, not auth
     !(await shouldIsolateProbeFailures()) &&
     !(await shouldSkipCredentialRefresh(provider, providerResponse))
@@ -811,9 +829,6 @@ export async function runStreamingResponse(deps: StreamingDeps) {
     let statusCode = providerResponse.status;
     let message = "";
     let retryAfterMs: number | null = null;
-    let upstreamErrorCode: string | undefined;
-    let upstreamErrorType: string | undefined;
-
     if (upstreamErrorParsed) {
       statusCode = parsedStatusCode;
       message = parsedMessage;

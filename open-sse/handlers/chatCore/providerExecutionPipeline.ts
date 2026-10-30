@@ -7,7 +7,10 @@ import type {
   lockModel,
   recordCoreOwnedAntigravityQuotaState,
 } from "../../services/accountFallback.ts";
-import { createErrorResult } from "../../utils/error.ts";
+import {
+  classifyMuseCodeSubscriptionEntitlement,
+  createErrorResult,
+} from "../../utils/error.ts";
 import { applyStatusRestatement } from "../../config/upstreamStatusRestatement.ts";
 import { appendGoogleDailyQuotaViolation } from "../../services/googleDailyQuota.ts";
 import { recoverAnthropicThinkingSignature } from "./thinkingSignatureRecovery.ts";
@@ -287,12 +290,17 @@ async function toOutcome(
     body,
     retryAfterMs: null,
   });
+  const museEntitlement = classifyMuseCodeSubscriptionEntitlement({
+    provider,
+    status,
+    errorBody: body,
+  });
   const result = createErrorResult(
     restatement.status,
-    message,
+    museEntitlement?.message ?? message,
     restatement.retryAfterMs,
-    fields.code,
-    fields.type
+    museEntitlement?.code ?? fields.code,
+    museEntitlement?.type ?? fields.type
   );
   return {
     kind: "error",
