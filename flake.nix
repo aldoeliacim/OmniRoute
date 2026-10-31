@@ -258,6 +258,7 @@
           ./quetzalogic-backend.nix
           ./arena101.nix
           ./arena101-runner.nix
+          ./quetzalogic-runners.nix
           ./host-services.nix
           ./gpu-watchdog.nix
           ./services.nix
