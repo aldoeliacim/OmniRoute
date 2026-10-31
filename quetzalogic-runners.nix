@@ -2,11 +2,11 @@
 let
   indexes = lib.range 0 9;
   runner = n: {
-    name = "huitecoya-qzl-${toString n}";
+    name = "quetzalogic-${toString n}";
     value = {
       enable = true;
       url = "https://github.com/Quetzalogic";
-      name = "huitecoya-qzl-${toString n}";
+      name = "quetzalogic-${toString n}";
       tokenFile =
         if n == 0 then
           "/var/lib/quetzalogic-runner/registration-token"
@@ -61,7 +61,7 @@ let
     };
   };
   runnerEnvironment = n: {
-    name = "github-runner-huitecoya-qzl-${toString n}";
+    name = "github-runner-quetzalogic-${toString n}";
     value.environment = {
       DOCKER_CONFIG = "/var/lib/qzl-ci-docker-client/runner-${toString n}";
       DOCKER_CONTEXT = "qzl-builder";
