@@ -1,0 +1,1 @@
+- **fix(providers):** Return a sanitized, non-retryable Muse Code subscription client-entitlement error without rotating accounts, cooling healthy credentials, or locking the model. Preserve unrelated upstream 403 and safety refusals.
