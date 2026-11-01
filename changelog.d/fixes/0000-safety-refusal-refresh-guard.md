@@ -1,0 +1,1 @@
+- **fix(sse):** Do not refresh credentials or resend a request after an explicit provider safety-code 403. This applies before both native pipeline and streaming authentication recovery, independently of the existing terminal-routing feature flag; ordinary authentication refresh and routing policy remain unchanged.
