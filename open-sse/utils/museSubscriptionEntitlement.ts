@@ -1,3 +1,6 @@
+import { buildErrorBody } from "./error.ts";
+import { extractJsonErrorFields } from "./tencentEnvelope.ts";
+
 export const MUSE_SUBSCRIPTION_ENTITLEMENT_CODE = "muse_subscription_client_only";
 export const MUSE_SUBSCRIPTION_ENTITLEMENT_MESSAGE =
   "Muse Code subscriptions cover requests from the Muse Code client only. " +
@@ -20,22 +23,29 @@ export function isMuseSubscriptionEntitlementError(
     }
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
-  const error = record.error ?? record;
-  if (!error || typeof error !== "object" || Array.isArray(error)) return false;
-  const fields = error as Record<string, unknown>;
-  // An unrelated explicit code (including every safety stop) always keeps its semantics.
-  if (
-    fields.code === "client_attestation_denied" ||
-    fields.code === MUSE_SUBSCRIPTION_ENTITLEMENT_CODE
-  )
-    return fields.type === undefined || fields.type === "permission_error";
-  if (fields.code !== undefined && fields.code !== null && fields.code !== "") return false;
-  if (fields.type !== undefined && fields.type !== "permission_error") return false;
+  const { message, errorCode: code, errorType: type } = extractJsonErrorFields(value);
+  // Preserve canonical parent/nested fallbacks, not just the innermost error.
+  if (type != null && type !== "" && type !== "permission_error") return false;
+  if (code === "client_attestation_denied" || code === MUSE_SUBSCRIPTION_ENTITLEMENT_CODE)
+    return true;
+  if (code !== undefined && code !== null && code !== "") return false;
   return (
-    typeof fields.message === "string" &&
-    fields.message.includes(
-      "Muse Code subscriptions cover requests from the Muse Code client only."
-    )
+    typeof message === "string" &&
+    message.includes("Muse Code subscriptions cover requests from the Muse Code client only.")
+  );
+}
+
+/** Project an already admitted body only. This helper never reads or clones a Response. */
+export function projectMuseSubscriptionEntitlement(
+  provider: string,
+  status: number,
+  body: string
+): string | null {
+  if (!isMuseSubscriptionEntitlementError(provider, status, body)) return null;
+  return JSON.stringify(
+    buildErrorBody(403, MUSE_SUBSCRIPTION_ENTITLEMENT_MESSAGE, undefined, {
+      code: MUSE_SUBSCRIPTION_ENTITLEMENT_CODE,
+      type: "permission_error",
+    })
   );
 }

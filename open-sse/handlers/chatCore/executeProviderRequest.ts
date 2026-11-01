@@ -20,6 +20,7 @@ import {
   stripStaleForwardingHeaders,
 } from "./responseHeaders.ts";
 import { readNonStreamingResponseBody } from "./nonStreamingResponseBody.ts";
+import { projectMuseSubscriptionEntitlement } from "../../utils/museSubscriptionEntitlement.ts";
 import { wrapReadableStreamWithFinalize } from "./streamFinalize.ts";
 import {
   normalizeExecutorResult,
@@ -67,6 +68,8 @@ import type { ToolDisclosureConfig } from "../../utils/toolDisclosure.ts";
 
 export type ChatCoreExecutorResult = {
   response: Response;
+  /** Diagnosed only from the existing admitted error-body read, before health/refresh. */
+  _museSubscriptionEntitlement?: boolean;
   url?: string;
   transport?: string;
   headers?: Record<string, string>;
@@ -369,6 +372,7 @@ export async function executeProviderRequest(
               }
             );
             const res = normalizeExecutorResult(rawExecutorResult);
+            let museSubscriptionEntitlement = false;
             res.response = markEmptyTurnExecution(res.response, res.url, execCreds);
             trace("post_executor", { status: res?.response?.status });
 
@@ -437,12 +441,27 @@ export async function executeProviderRequest(
               executionConnectionId &&
               !(await shouldIsolateProbeFailures())
             ) {
-              const failureDetail = res.response.ok
+              let failureDetail = res.response.ok
                 ? ""
                 : await res.response
                     .clone()
                     .text()
                     .catch(() => "");
+              // Reuse the existing error read before health/refresh. Never inspect in
+              // the executor: that bypasses non-stream admission and adds a second tee.
+              const entitlement = projectMuseSubscriptionEntitlement(
+                provider,
+                res.response.status,
+                failureDetail
+              );
+              if (entitlement !== null) {
+                failureDetail = entitlement;
+                museSubscriptionEntitlement = true;
+                res.response = new Response(entitlement, {
+                  status: 403,
+                  headers: { "Content-Type": "application/json" },
+                });
+              }
               recordKeyHealthStatus(
                 res.response.status,
                 execCreds,
@@ -485,6 +504,7 @@ export async function executeProviderRequest(
                 releaseAccountSemaphore();
                 return {
                   ...res,
+                  _museSubscriptionEntitlement: museSubscriptionEntitlement,
                   _executionCredentials: execCreds,
                 };
               }
@@ -661,7 +681,7 @@ export async function executeProviderRequest(
 
       const statusText = rawResult.response.statusText;
       const headersObj = normalizeHeaders(rawResult.response.headers);
-      const responseHeaders = new Headers(headersObj);
+      let responseHeaders = new Headers(headersObj);
       stripStaleForwardingHeaders(responseHeaders);
       stripNextMiddlewareControlHeaders(responseHeaders);
       // The upstream headers (turn-state included) are about to be committed
@@ -674,11 +694,18 @@ export async function executeProviderRequest(
         );
       }
       const contentType = (responseHeaders.get("content-type") || "").toLowerCase();
-      const payload = await readNonStreamingResponseBody(
+      let payload = await readNonStreamingResponseBody(
         rawResult.response,
         contentType,
         upstreamStream
       );
+      // The native reader owns size/timeout admission; diagnose only its admitted
+      // payload, before key health and the pipeline's credential recovery.
+      const entitlement = projectMuseSubscriptionEntitlement(provider, status, payload);
+      if (entitlement !== null) {
+        payload = entitlement;
+        responseHeaders = new Headers({ "Content-Type": "application/json" });
+      }
       // Use the exact execution credential selected for this request. Model capability
       // failures stay in routing telemetry; authoritative success only recovers this key.
       if (
@@ -700,6 +727,7 @@ export async function executeProviderRequest(
 
       return {
         ...rawResult,
+        _museSubscriptionEntitlement: entitlement !== null,
         response: inheritEmptyTurnPolicy(
           rawResult.response,
           new Response(payload, { status, statusText, headers: responseHeaders })

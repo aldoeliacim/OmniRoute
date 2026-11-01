@@ -4,6 +4,8 @@ import test from "node:test";
 import { MuseCodeExecutor } from "../../open-sse/executors/muse-code.ts";
 import { classifyProviderError } from "../../open-sse/services/errorClassifier.ts";
 import { parseUpstreamError } from "../../open-sse/utils/error.ts";
+import { projectMuseSubscriptionEntitlement } from "../../open-sse/utils/museSubscriptionEntitlement.ts";
+import { readNonStreamingResponseBody } from "../../open-sse/handlers/chatCore/nonStreamingResponseBody.ts";
 
 const message =
   "This API key is billed to a Muse Code subscription. Muse Code subscriptions cover requests from the Muse Code client only. Use it in Muse Code, or use a pay-as-you-go API key for other clients.";
@@ -29,7 +31,14 @@ async function executeError(status: number, error: Record<string, unknown>) {
       credentials: { apiKey: "synthetic-inference-key" },
     });
     assert.equal(calls, 1);
-    return result.response;
+    // Projection belongs after native body admission, not in the wire executor.
+    const payload = await readNonStreamingResponseBody(result.response, "application/json", false);
+    const entitlement = projectMuseSubscriptionEntitlement("muse-code", status, payload);
+    return new Response(entitlement ?? payload, {
+      status,
+      headers:
+        entitlement === null ? result.response.headers : { "Content-Type": "application/json" },
+    });
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -25,6 +25,7 @@ import { isTransientCodexCapacity429 } from "../../services/codexAccount/capacit
 
 export interface ChatCoreExecutorResult {
   response: Response;
+  _museSubscriptionEntitlement?: boolean;
   url: string;
   headers: Record<string, string>;
   transformedBody: unknown;
@@ -496,6 +497,7 @@ export async function runProviderExecutionPipeline(
 
     if (
       !authRefreshed &&
+      !(target.provider === "muse-code" && attempt._museSubscriptionEntitlement) &&
       (status === 401 || status === 403) &&
       typeof connection.refreshCredentials === "function" &&
       !(await shouldSkipCredentialRefresh(target.provider, attempt.response))
