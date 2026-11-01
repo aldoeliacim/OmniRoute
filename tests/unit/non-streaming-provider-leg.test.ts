@@ -977,7 +977,7 @@ test("setRequestWireState is called before initial, retry, and fallback executor
 });
 
 test("invalid SSE payload returns errorCode invalid_sse_payload, not upstream_error", async () => {
-  const sseBody = 'data: {"error":{"message":"Devin CLI not found"}}\n\n';
+  const sseBody = "data: not-json{{{\n\n";
   const input = baseInput({
     executeProviderRequest: async () => ({
       response: {
@@ -1028,7 +1028,7 @@ test("invalid JSON payload returns errorCode invalid_json_payload, not upstream_
 });
 
 test("empty-content fallback with invalid SSE body is 502, not 200 empty", async () => {
-  const sseBody = 'data: {"error":{"message":"Devin CLI not found"}}\n\n';
+  const sseBody = "data: not-json{{{\n\n";
   let executorCallCount = 0;
   const input = baseInput({
     clientHeaders: { "x-omniroute-allow-cross-version-fallback": "true" },
@@ -1069,6 +1069,33 @@ test("empty-content fallback with invalid SSE body is 502, not 200 empty", async
   if (result.kind !== "error") return;
   assert.equal(result.result.status, 502);
   assert.equal(result.result.errorCode, "invalid_sse_payload");
+});
+
+test("a valid SSE error frame retains the upstream failure instead of becoming malformed SSE", async () => {
+  let executorCalls = 0;
+  const input = baseInput({
+    allowModelFallback: false,
+    executeProviderRequest: async () => {
+      executorCalls++;
+      return {
+        response: new Response('data: {"error":{"message":"Devin CLI not found"}}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        }),
+        url: "https://api.example.com/v1/chat/completions",
+        headers: {},
+        transformedBody: null,
+      };
+    },
+  });
+
+  const result = await runNonStreamingProviderLeg(input);
+  assert.equal(result.kind, "error");
+  if (result.kind !== "error") return;
+  assert.equal(executorCalls, 1);
+  assert.equal(result.result.status, 502);
+  assert.equal(result.result.errorCode, "upstream_error");
+  assert.equal(result.result.rawMessage, "Devin CLI not found");
+  assert.equal(result.receipt.termination, "provider_error");
 });
 
 test("finishOk caches reasoning against translatedBody.messages, not Responses input", async () => {

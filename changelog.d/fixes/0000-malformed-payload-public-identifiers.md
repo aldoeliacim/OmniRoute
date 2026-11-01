@@ -1,0 +1,1 @@
+Preserve the public malformed-JSON and malformed-SSE error identifiers. Use genuinely malformed event data in the provider-leg fixtures, and retain a separate regression proving that valid upstream error frames keep their original failure semantics.

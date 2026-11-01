@@ -244,17 +244,21 @@ export function hasKernelThrottleProof(
   return false;
 }
 
+function absoluteHeapLevel(
+  signals: ResourceSignals,
+  thresholds: ResourcePressureThresholds
+): RawLevel {
+  return thresholds.heapAbsoluteThresholdMb != null &&
+    signals.v8.heapUsedBytes >= thresholds.heapAbsoluteThresholdMb * MB
+    ? { severity: "critical", reason: "v8_heap_absolute" }
+    : { severity: "normal", reason: "none" };
+}
+
 export function classifyAdaptiveResourcePressure(
   signals: ResourceSignals,
   thresholds: ResourcePressureThresholds
 ): RawLevel {
-  let best: RawLevel = { severity: "normal", reason: "none" };
-  if (
-    thresholds.heapAbsoluteThresholdMb != null &&
-    signals.v8.heapUsedBytes >= thresholds.heapAbsoluteThresholdMb * MB
-  ) {
-    best = maxLevel(best, { severity: "critical", reason: "v8_heap_absolute" });
-  }
+  let best = absoluteHeapLevel(signals, thresholds);
 
   best = maxLevel(
     best,
@@ -283,7 +287,7 @@ export function classifyAdaptiveResourcePressureWithHistory(
   thresholds: ResourcePressureThresholds,
   previousEvents: ThrottleCounters | null = null
 ): RawLevel {
-  let best: RawLevel = { severity: "normal", reason: "none" };
+  let best = absoluteHeapLevel(signals, thresholds);
   best = maxLevel(
     best,
     ratioLevel(signals.v8.heapUsedBytes, signals.v8.heapLimitBytes, thresholds, "v8_heap_ratio")

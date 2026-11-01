@@ -15,6 +15,11 @@ const LOCAL_RETRY_DISPATCHER_KEY = Symbol.for("omniroute.proxyDispatcher.localRe
 const MAX_DISPATCHER_CACHE_ENTRIES = 512;
 
 type DispatcherCache = Map<string, Dispatcher>;
+type DispatcherSlotKey =
+  | typeof DEFAULT_DISPATCHER_KEY
+  | typeof RETRY_DISPATCHER_KEY
+  | typeof LOCAL_DEFAULT_DISPATCHER_KEY
+  | typeof LOCAL_RETRY_DISPATCHER_KEY;
 type GlobalWithDispatcherCache = typeof globalThis & {
   [DISPATCHER_CACHE_KEY]?: DispatcherCache;
   [DEFAULT_DISPATCHER_KEY]?: Dispatcher;
@@ -164,7 +169,7 @@ export type DispatcherPoolScope = "local" | "cloud";
  */
 export function evictDispatcherPool(scope: DispatcherPoolScope): void {
   const globalWithCache = globalThis as GlobalWithDispatcherCache;
-  const keys =
+  const keys: DispatcherSlotKey[] =
     scope === "local"
       ? [LOCAL_DEFAULT_DISPATCHER_KEY, LOCAL_RETRY_DISPATCHER_KEY]
       : [DEFAULT_DISPATCHER_KEY, RETRY_DISPATCHER_KEY];

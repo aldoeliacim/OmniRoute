@@ -379,6 +379,9 @@ export async function dispatchWithCooldownRetry(opts: {
                 // Fatal error, abort combo
                 anySuccess = true;
                 globalResolve!(res.response);
+                for (const [idx, ac] of state.abortControllers.entries()) {
+                  if (idx !== i) ac.abort();
+                }
               }
             }
           } finally {

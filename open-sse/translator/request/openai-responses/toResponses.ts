@@ -523,6 +523,9 @@ export function openaiToOpenAIResponsesRequest(
     result.max_output_tokens = root.max_tokens;
   }
   if (root.top_p !== undefined) result.top_p = root.top_p;
+  if (root.parallel_tool_calls !== undefined) {
+    result.parallel_tool_calls = root.parallel_tool_calls;
+  }
   mapChatResponseFormatToResponsesText(root, result);
   ensureJsonObjectInputHint(result);
   // GPT-5 verbosity: Chat Completions `verbosity` → Responses `text.verbosity`.

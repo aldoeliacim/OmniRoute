@@ -263,7 +263,7 @@ export function createResourcePressureRuntime(
     ...options.thresholds,
     heapAbsoluteThresholdMb:
       options.thresholds?.heapAbsoluteThresholdMb === undefined
-        ? null
+        ? heapThresholdMb
         : options.thresholds.heapAbsoluteThresholdMb,
   });
   const staleAfterMs = requireDuration("staleAfterMs", options.staleAfterMs ?? 1_000);
