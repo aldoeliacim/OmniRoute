@@ -6,6 +6,16 @@ export const MUSE_SUBSCRIPTION_ENTITLEMENT_MESSAGE =
   "Muse Code subscriptions cover requests from the Muse Code client only. " +
   "This request is not entitled to use the subscription through OmniRoute.";
 
+function parseMuseSubscriptionErrorBody(body: unknown): unknown {
+  if (typeof body !== "string") return body;
+  try {
+    return JSON.parse(body);
+  } catch {
+    // A plain-text denial has no separate structured code/type to preserve.
+    return { message: body };
+  }
+}
+
 /** The subscription's client restriction is not a token, quota or safety failure. */
 export function isMuseSubscriptionEntitlementError(
   provider: string | null | undefined,
@@ -13,15 +23,7 @@ export function isMuseSubscriptionEntitlementError(
   body: unknown
 ): boolean {
   if (provider !== "muse-code" || status !== 403) return false;
-  let value = body;
-  if (typeof value === "string") {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      // A plain-text denial has no separate structured code/type to preserve.
-      value = { message: value };
-    }
-  }
+  const value = parseMuseSubscriptionErrorBody(body);
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const { message, errorCode: code, errorType: type } = extractJsonErrorFields(value);
   // Preserve canonical parent/nested fallbacks, not just the innermost error.
