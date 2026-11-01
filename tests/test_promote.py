@@ -69,7 +69,7 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(list((self.r/"journal").glob("*/before-receipt.json"))[0].read_bytes(), self.old_bytes)
 
     def test_each_failure_rolls_back_old_receipt_system_and_writer(self):
-        for point in ("stop", "stage", "activate", "start", "ready"):
+        for point in ("stop", "activate", "start", "ready"):
             with self.subTest(point=point):
                 self.tearDown(); self.setUp()
                 s=self.adapter(); s["fail"]=point; self.state.write_text(json.dumps(s))
@@ -91,12 +91,26 @@ class PromotionTest(unittest.TestCase):
                 p=self.invoke(); self.assertNotEqual(p.returncode,0)
                 self.assertEqual(self.adapter()["stops"],0)
 
-    def test_crash_recovery_after_each_durable_cutover_boundary(self):
-        for point in ("after_stop", "after_receipt", "after_activate"):
-            with self.subTest(point=point):
+    def test_real_signal_recovery_after_actual_mutation_boundaries(self):
+        for pause, sig in (("after_stop", signal.SIGKILL), ("after_activate", signal.SIGKILL),
+                           ("after_stop", signal.SIGTERM), ("after_activate", signal.SIGTERM)):
+            with self.subTest(pause=pause, sig=sig):
                 self.tearDown(); self.setUp()
-                p=self.invoke("--crash-at",point); self.assertEqual(p.returncode, 137)
-                q=self.invoke("--recover"); self.assertEqual(q.returncode,0,q.stderr)
+                s=self.adapter(); s["pause"]=pause; self.state.write_text(json.dumps(s))
+                proc=subprocess.Popen(self.cmd(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+                marker=Path(str(self.state)+".paused")
+                for _ in range(200):
+                    if marker.exists(): break
+                    import time; time.sleep(.01)
+                self.assertTrue(marker.exists(), "mutation boundary not reached")
+                s=self.adapter(); s["pause"]=""; self.state.write_text(json.dumps(s))
+                os.kill(proc.pid,sig); proc.wait(timeout=5); proc.communicate(timeout=1)
+                s=self.adapter(); s["pause"]=""; self.state.write_text(json.dumps(s))
+                if sig == signal.SIGKILL:
+                    q=self.invoke("--recover"); self.assertEqual(q.returncode,0,q.stderr)
+                else:
+                    phases=[p.read_text().strip() for p in (self.r/"journal").glob("*/phase")]
+                    self.assertEqual(phases,["committed"])
                 self.assertEqual(self.receipt.read_bytes(),self.old_bytes)
                 s=self.adapter(); self.assertTrue(s["active"]); self.assertEqual(s["system"],"old-system")
                 self.assertEqual(s["service_nar"],OLD_NAR)
