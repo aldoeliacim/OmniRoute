@@ -380,7 +380,6 @@
     openssl
     yt-dlp
     (python3.withPackages (ps: with ps; [ numpy ]))
-    codex
     android-tools # adb: drives the living-room BRAVIA over TCP 5555
     sqlite
   ];

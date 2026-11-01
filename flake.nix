@@ -10,6 +10,7 @@
       url = "path:/cloud/hermes-dev/artifacts/omniroute/3.8.52-custom-c00169897-x86_64-public-manifests-20261029-01";
       flake = false;
     };
+    hal-native-runtime.url = "path:/var/lib/hal-native-repaired-20261031";
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -27,6 +28,7 @@
       nixpkgs-prowlarr,
       nixpkgs-hardware,
       omniroute-runtime,
+      hal-native-runtime,
       disko,
       ...
     }:
@@ -231,13 +233,19 @@
 
       nixosConfigurations.huitecoya = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
-        specialArgs = { inherit hardwarePkgs; };
+        specialArgs = {
+          inherit hardwarePkgs;
+          halNativeRuntime = hal-native-runtime.packages.${system}.native-runtime;
+        };
         modules = [
           { system.extraDependencies = builtins.attrValues self.checks.${system}; }
           disko.nixosModules.disko
           ./disko.nix
+          ./codex.nix
           ./configuration.nix
           ./hal-user.nix
+          ./hal-hermes-native.nix
+          { services.halHermesNative.enable = true; }
           ./hardware-platform.nix
           ./chill.nix
           { services.prowlarr.package = nixpkgs-prowlarr.legacyPackages.${system}.prowlarr; }
