@@ -1,0 +1,1 @@
+- The Codex WebSocket transport now builds its headers from the client's own headers and body, like the HTTP path, so an opted-in `codexTransport: "websocket"` connection forwards the client's session instead of none.
