@@ -47,18 +47,21 @@ function clampEffort(model: string, requested: string): string {
 }
 
 /**
- * The Codex Responses API accepts only `effort` and `summary` inside `reasoning`.
- * Client ecosystems send OpenRouter-style keys (`enabled`, `max_tokens`, `exclude`, ...)
- * that the upstream rejects with HTTP 400 "Unknown parameter: 'reasoning.<key>'", so the
- * object is whitelisted before it reaches the wire (#13643). Runs even when no effort was
- * resolved, because the client's original object is forwarded unchanged in that case.
+ * The Codex Responses API accepts `effort`, `summary` and `context` inside `reasoning`
+ * (`context` is sent by Codex CLI 0.166+, e.g. "all_turns"). Client ecosystems send
+ * OpenRouter-style keys (`enabled`, `max_tokens`, `exclude`, ...) that the upstream rejects
+ * with HTTP 400 "Unknown parameter: 'reasoning.<key>'", so the object is whitelisted before
+ * it reaches the wire (#13643). Runs even when no effort was resolved, because the client's
+ * original object is forwarded unchanged in that case.
  */
+const WIRE_REASONING_KEYS: ReadonlySet<string> = new Set(["effort", "summary", "context"]);
+
 function whitelistWireReasoning(body: RecordValue): void {
   const wire = body.reasoning;
   if (!wire || typeof wire !== "object" || Array.isArray(wire)) return;
   const record = wire as RecordValue;
   for (const key of Object.keys(record)) {
-    if (key !== "effort" && key !== "summary") delete record[key];
+    if (!WIRE_REASONING_KEYS.has(key)) delete record[key];
   }
   if (Object.keys(record).length === 0) delete body.reasoning;
 }
