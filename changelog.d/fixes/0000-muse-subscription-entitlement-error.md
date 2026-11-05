@@ -1,0 +1,1 @@
+- **fix(providers):** A Muse Code 403 saying the subscription covers only the Muse Code client is now returned as a sanitized, non-retryable `muse_subscription_client_only` error, without refreshing credentials, cooling healthy accounts, rotating to other accounts or locking the model. Unrelated upstream 403s and safety refusals keep their current handling — thanks @aldoeliacim
