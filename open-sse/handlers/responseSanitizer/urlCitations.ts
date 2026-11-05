@@ -40,3 +40,5 @@ export function copyUrlCitationAnnotations(source: JsonRecord, target: JsonRecor
   const annotations = source.annotations.map(urlCitation).filter((citation) => citation !== null);
   if (annotations.length) target.annotations = annotations;
 }
+
+export const  brokenOnPurpose : number = "not a number"  ;
