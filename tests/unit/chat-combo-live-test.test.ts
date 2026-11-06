@@ -11,6 +11,17 @@ const core = await import("../../src/lib/db/core.ts");
 const providersDb = await import("../../src/lib/db/providers.ts");
 const settingsDb = await import("../../src/lib/db/settings.ts");
 const chatRoute = await import("../../src/app/api/v1/chat/completions/route.ts");
+const { resolveSelfLoopBearer } =
+  await import("../../src/shared/middleware/chatAdmissionIdentity.ts");
+
+// A live test as OmniRoute's own probes send it (the model runner, the combo test): honoured only
+// on OmniRoute's own calls, so in-process ones present the self-loop bearer, and never served from
+// the semantic cache.
+const OWN_LIVE_TEST = () => ({
+  "X-Internal-Test": "combo-health-check",
+  Authorization: `Bearer ${resolveSelfLoopBearer()}`,
+  "X-OmniRoute-No-Cache": "true",
+});
 const { generateSignature, invalidateBySignature, setCachedResponse, outputContractOf } =
   await import("../../src/lib/semanticCache.ts");
 const { getCircuitBreaker, resetAllCircuitBreakers, STATE } =
@@ -169,9 +180,7 @@ test("combo live test bypasses connection cooldown and breaker state to perform 
   assert.equal(blockedByBreaker.status, 503);
   assert.equal(fetchCalls.length, 0);
 
-  const liveResponse = await chatRoute.POST(
-    makeRequest({ "X-Internal-Test": "combo-health-check" })
-  );
+  const liveResponse = await chatRoute.POST(makeRequest(OWN_LIVE_TEST()));
   const liveBody = (await liveResponse.json()) as any;
 
   assert.equal(liveResponse.status, 200);
@@ -237,7 +246,7 @@ test("combo live test bypasses semantic cache and forces a fresh upstream reques
 
     const liveResponse = await chatRoute.POST(
       makeRequest({
-        "X-Internal-Test": "combo-health-check",
+        ...OWN_LIVE_TEST(),
         "X-OmniRoute-No-Cache": "true",
         "X-Request-Id": "combo-test-cache-bypass",
       })
@@ -344,9 +353,7 @@ test("combo live test does not use cooldown-aware request retry on upstream fail
     );
   };
 
-  const liveResponse = await chatRoute.POST(
-    makeRequest({ "X-Internal-Test": "combo-health-check" })
-  );
+  const liveResponse = await chatRoute.POST(makeRequest(OWN_LIVE_TEST()));
   const liveBody = (await liveResponse.json()) as any;
 
   assert.equal(liveResponse.status, 503);

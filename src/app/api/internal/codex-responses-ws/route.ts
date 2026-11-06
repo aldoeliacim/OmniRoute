@@ -8,6 +8,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { CodexExecutor } from "@omniroute/open-sse/executors/codex.ts";
 import { getApiKeyMetadata } from "@/lib/db/apiKeys";
+import { dropUntrustedInternalTestMark } from "@/shared/middleware/chatAdmissionIdentity";
 import { authorizeWebSocketHandshake, extractWsTokenFromRequest } from "@/lib/ws/handshake";
 import { getModelInfo } from "@/sse/services/model";
 import { resolveCcDiscoveryAliasStrip } from "@/lib/ccDiscoveryAliasResolve";
@@ -555,12 +556,14 @@ async function resolveCodexRequestContext(
     responseBody
   );
   if ("error" in reasoningRoute) return reasoningRoute;
+  const clientHeaders: Record<string, string> = Object.fromEntries(authRequest.headers.entries());
+  dropUntrustedInternalTestMark(clientHeaders);
   return {
     authRequest,
     apiKey,
     responseBody,
     requestedModel,
-    clientHeaders: Object.fromEntries(authRequest.headers.entries()),
+    clientHeaders,
     metadata,
     allowedConnections,
     ...reasoningRoute,
