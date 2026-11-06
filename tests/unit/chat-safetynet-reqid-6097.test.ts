@@ -35,6 +35,8 @@ const core = await import("../../src/lib/db/core.ts");
 const combosDb = await import("../../src/lib/db/combos.ts");
 const providersDb = await import("../../src/lib/db/providers.ts");
 const chatRoute = await import("../../src/app/api/v1/chat/completions/route.ts");
+const { resolveSelfLoopBearer } =
+  await import("../../src/shared/middleware/chatAdmissionIdentity.ts");
 
 const originalFetch = globalThis.fetch;
 
@@ -102,8 +104,10 @@ test("#6097 safety-net combo redirect does not throw ReferenceError: reqId is no
     headers: {
       "Content-Type": "application/json",
       // Forces the combo target to be attempted (bypasses availability
-      // pre-skipping) so the redirect path is exercised deterministically.
+      // pre-skipping) so the redirect path is exercised deterministically. A live test is
+      // honoured only on OmniRoute's own calls: present the in-process self-loop bearer.
       "X-Internal-Test": "combo-health-check",
+      Authorization: `Bearer ${resolveSelfLoopBearer()}`,
     },
     body: JSON.stringify({
       model: "nested-auto-6097",

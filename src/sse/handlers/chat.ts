@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { resolveChatRequestBody } from "./requestBody";
 import { getComboCredentialAvailability } from "./comboCredentialAvailability.ts";
 import * as chatAdmission from "./chatAdmission.ts";
+import { trustedInternalTestMark } from "@/shared/middleware/chatAdmissionIdentity";
 import { buildClientRawRequest, resolveDispatchClientRawRequest } from "./chat/clientRawRequest.ts";
 export { buildClientRawRequest, resolveDispatchClientRawRequest };
 import { normalizeReasoningRequest } from "@/shared/reasoning/effortStandardization";
@@ -655,7 +656,9 @@ async function handleChatImplementation(
     return internalUsageCommandResponse;
   }
 
-  const isComboLiveTest = request.headers?.get?.("x-internal-test") === "combo-health-check";
+  // Honoured only on OmniRoute's own calls: the mark grants a live test its bypasses.
+  const isComboLiveTest =
+    trustedInternalTestMark((name) => request.headers?.get?.(name)) === "combo-health-check";
 
   if (!modelStr) {
     log.warn("CHAT", "Missing model");
