@@ -10,6 +10,7 @@
  */
 import { mergeAbortSignals } from "@omniroute/open-sse/executors/base.ts";
 import { cloneBoundedForLog } from "@omniroute/open-sse/utils/requestLogger.ts";
+import { dropUntrustedInternalTestMark } from "@/shared/middleware/chatAdmissionIdentity";
 
 export function buildClientRawRequest(
   request: Request,
@@ -23,6 +24,8 @@ export function buildClientRawRequest(
   // Internal slow-keepalive deadline routing token (never client-sent, never
   // upstream-bound): set by withDeadlineSignal, consumed by getDeadlineController.
   delete headers["x-deadline-token"];
+  // An internal-test mark a client set itself must not reach any downstream reader.
+  dropUntrustedInternalTestMark(headers);
   return {
     endpoint: url.pathname,
     // #7847: bounded, not a full deep clone. Every consumer of clientRawRequest.body is
