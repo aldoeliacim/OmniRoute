@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { resolveChatRequestBody } from "./requestBody";
 import { getComboCredentialAvailability } from "./comboCredentialAvailability.ts";
 import * as chatAdmission from "./chatAdmission.ts";
+import { trustedInternalTestMark } from "@/shared/middleware/chatAdmissionIdentity";
 import { buildClientRawRequest, resolveDispatchClientRawRequest } from "./chat/clientRawRequest.ts";
 export { buildClientRawRequest, resolveDispatchClientRawRequest };
 import { normalizeReasoningRequest } from "@/shared/reasoning/effortStandardization";
@@ -658,7 +659,8 @@ async function handleChatImplementation(
     return internalUsageCommandResponse;
   }
 
-  const internalTestMark = request.headers?.get?.("x-internal-test");
+  // Honoured only on OmniRoute's own calls: the mark grants a live test its bypasses.
+  const internalTestMark = trustedInternalTestMark((name) => request.headers?.get?.(name));
   const isComboLiveTest = internalTestMark === "combo-health-check";
   // Every automated probe, a live test or an assessment, is gated against leaving a conversation
   // on a signed-in account; only the live test also bypasses breakers, cooldowns and quota policy.
