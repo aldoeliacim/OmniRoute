@@ -14,6 +14,10 @@ cmp -s "$DEPS/package-lock.json" <(git -C "$REPO" show "$commit:package-lock.jso
   exit 3
 }
 L=$R/$lane
+DRIVER=$(dirname "$(readlink -f "$0")")
+# npm's own root (npm-packlist, @npmcli/arborist), under /nix so the sandbox sees it.
+NPMROOT=$(readlink -f /run/current-system/sw/bin/npm | sed 's#/bin/npm-cli.js$##')
+test -d "$NPMROOT/node_modules/npm-packlist"
 mkdir -m 700 "$L"            # fails if the lane already exists: fresh root only
 mkdir -m 700 "$L/source" "$L/tmp" "$L/home" "$L/home/cache"
 exec > "$L/driver.log" 2>&1
@@ -26,7 +30,7 @@ cp -a "$DEPS/node_modules" "$L/source/node_modules"
 B=/nix/store/lqndphylsxqwbwm804n473pb4sqb98sh-bubblewrap-0.11.2/bin/bwrap
 S=$L/source
 args=(--unshare-user --uid 0 --gid 0 --unshare-net --clearenv --tmpfs / --ro-bind /nix /nix
-  --dir /home --dir /home/hal --dir "$R" --bind "$L" "$L"
+  --dir /home --dir /home/hal --dir "$R" --bind "$L" "$L" --ro-bind "$DRIVER" "$DRIVER"
   --dir /etc --ro-bind /usr /usr --ro-bind /bin /bin --dir /run --ro-bind /run/current-system /run/current-system
   --proc /proc --dev /dev
   --setenv HOME "$L/home" --setenv SWC_NATIVE_BINDING_CACHE "$L/home/cache" --setenv TMPDIR "$L/tmp"
@@ -53,5 +57,7 @@ cp -a "$DEPS/@omniroute/opencode-plugin/dist" "$S/@omniroute/opencode-plugin/dis
 step build_cli /run/current-system/sw/bin/npm run build:cli
 step write_build_sha /run/current-system/sw/bin/node scripts/build/write-build-sha.mjs
 test "$(cat "$S/dist/BUILD_SHA")" = "$short"
-step pack_list /run/current-system/sw/bin/npm pack --dry-run --json --ignore-scripts
+# The shipped file list, from npm's own npm-packlist (what `npm pack` uses) without building
+# the tarball: `npm pack --dry-run` gzips the whole tree just to list it (about 6 minutes).
+step pack_list /run/current-system/sw/bin/node "$DRIVER/pack-files.cjs" "$NPMROOT"
 printf 'lane_complete=1\n' >> "$L/result.txt"
