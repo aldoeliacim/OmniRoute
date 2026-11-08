@@ -7,7 +7,8 @@
 # copied or restored, the release cannot be modified, and the probes run in parallel.
 # A plant counts only if (a) the scanner flags the planted file more than the original file
 # (gitleaks scans files independently, so this is the whole-tree finding count's change) and
-# (b) the gate fails. Accepting the unmodified release is the flake check's own job (gates).
+# (b) the gate fails, while a control view with the original file bound the same way passes
+# (proving the harness itself leaves the gate working).
 # Usage: provgate-poison3.sh <nixos-candidate-dir> <release-dir> <out-file>
 #        provgate-poison3.sh --key <nixos-candidate-dir>   (prints what the proof depends on)
 set -uo pipefail
@@ -96,12 +97,21 @@ for name in "${!POISON[@]}"; do
   probe "$name" "${spec%%|*}" "${spec#*|}" "${REDRAW[$name]:-}" &
 done
 probe extra-key-in-preview-props "$PROPS" props "" &
+# Control: the same view with the original file bound over the same path must PASS the gate.
+# Without it, a view that breaks the verifier would make every plant look rejected.
+control() {
+  local d="$W/control" rc
+  mkdir -p "$d/$(dirname "$CHUNK")"; cp "$NEW/$CHUNK" "$d/$CHUNK"
+  gate "$CHUNK" "$d/$CHUNK"; rc=$?
+  echo "control-unmodified-file-in-view gate_rc=$rc => $([ $rc -eq 0 ] && echo ACCEPTED || echo BROKEN_HARNESS)" > "$W/control.result"
+}
+control &
 wait
 failed=0
 for r in $(ls "$W"/*.result | sort); do
-  cat "$r" >> "$OUT"; grep -q '=> REJECTED$' "$r" || failed=1
+  cat "$r" >> "$OUT"; grep -q -E '=> (REJECTED|ACCEPTED)$' "$r" || failed=1
 done
-[ "$(ls "$W"/*.result | wc -l)" -eq $(( ${#POISON[@]} + 1 )) ] || failed=1
+[ "$(ls "$W"/*.result | wc -l)" -eq $(( ${#POISON[@]} + 2 )) ] || failed=1
 # Fail closed: the proof only counts when every plant was detected and rejected.
 echo "poison_proof=$([ $failed -eq 0 ] && echo pass || echo FAIL)" >> "$OUT"
 exit $failed
