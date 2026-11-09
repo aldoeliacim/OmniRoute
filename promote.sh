@@ -9,7 +9,8 @@
 # Inputs (environment, all required unless noted):
 #   CAND    full candidate commit (OmniRoute repo)      LANE   build lane name (fresh)
 #   NC      NixOS candidate clone (its HEAD = NBASE + infra commits, if any)
-#   NBASE   /etc/nixos main commit the candidate is based on (main must still be it)
+#   NBASE   /etc/nixos main commit the candidate clone was taken from (main may move on during
+#           the chain; steps 7-8 integrate it and re-verify)
 #   TWIN    public twin branch on the fork (must equal CAND)
 #   DEPS    dependency closure for CAND's lockfile      NIXMSG text for the NixOS commit
 #   ATT     release attempt (default 01)
@@ -87,44 +88,82 @@ git add flake.nix flake.lock
 git -c user.name=aldoeliacim -c user.email=github@aldo.pw commit -q -m "nixos: OmniRoute $SHORT8 ($NIXMSG)" || stop "nixos commit"
 T=$(git rev-parse --short HEAD); step "nixos commit $T"
 
-# 5. gates, all six at once
-bash "$D/gates3.sh" "$LANE-$T" "$NC" > "$S/gates.log" 2>&1
-RR=$WD/gates-$LANE-$T/result.txt; step "gates: $(tr '\n' ' ' < "$RR")"
-python3 -c "import sys;kv=dict(l.strip().split('=',1) for l in open(sys.argv[1]) if '=' in l);c=[v for k,v in kv.items() if k.startswith('omniroute-')];sys.exit(0 if len(c)==6 and all(v=='0' for v in c) and kv.get('gates_complete')=='1' else 1)" "$RR" \
-  || stop "gates not green"
+# 5-6. verify the NixOS candidate: the six gates at once, then the poison proof (cached by
+#      everything that decides the gate's verdict on a plant: verifier, scanner, interpreter,
+#      upstream archive, this proof's script and the lockfile; plants are random values absent
+#      from every public anchor, so the candidate's own code and source do not change it).
+#      Rerun after every sync with /etc/nixos main: unchanged check derivations make it a no-op.
+verify_nc() {
+  local t; t=$(git -C "$NC" rev-parse --short HEAD)
+  bash "$D/gates3.sh" "$LANE-$t" "$NC" > "$S/gates-$t.log" 2>&1
+  local rr=$WD/gates-$LANE-$t/result.txt; step "gates @$t: $(tr '\n' ' ' < "$rr")"
+  python3 -c "import sys;kv=dict(l.strip().split('=',1) for l in open(sys.argv[1]) if '=' in l);c=[v for k,v in kv.items() if k.startswith('omniroute-')];sys.exit(0 if len(c)==6 and all(v=='0' for v in c) and kv.get('gates_complete')=='1' else 1)" "$rr" \
+    || stop "gates not green @$t"
+  local keytxt key pc=$RL/poison-proofs
+  keytxt=$(bash "$D/provgate-poison3.sh" --key "$NC") || stop "poison key"
+  key=$( { echo "$keytxt"; git -C "$REPO" show "$CAND:package-lock.json" | sha256sum; } | sha256sum | cut -c1-32)
+  mkdir -p -m 700 "$pc"
+  if grep -qx 'poison_proof=pass' "$pc/$key.txt" 2>/dev/null; then
+    step "poison proof: pass, cached for key $key ($(stat -c %y "$pc/$key.txt" | cut -c1-16))"
+  else
+    bash "$D/provgate-poison3.sh" "$NC" "$A" "$S/poison-$t.txt" > "$S/poison-$t.log" 2>&1
+    grep -E '=> |poison_proof' "$S/poison-$t.txt" | cut -c1-110
+    grep -qx 'poison_proof=pass' "$S/poison-$t.txt" || stop "poison proof did not pass"
+    { echo "key_inputs:"; echo "$keytxt"; echo "lockfile_of=$CAND"; cat "$S/poison-$t.txt"; } > "$pc/$key.txt"
+    step "poison proof: pass (key $key recorded)"
+  fi
+}
+verify_nc
 
-# 6. poison proof, keyed by everything that decides the gate's verdict on a plant: the
-#    verifier, scanner, interpreter, upstream archive, this proof's script and the lockfile
-#    (bundler layout). Plants are random values that occur in no public anchor, so the
-#    candidate's own code and source tree do not change the outcome.
-KEYTXT=$(bash "$D/provgate-poison3.sh" --key "$NC") || stop "poison key"
-KEY=$( { echo "$KEYTXT"; git -C "$REPO" show "$CAND:package-lock.json" | sha256sum; } | sha256sum | cut -c1-32)
-PC=$RL/poison-proofs; mkdir -p -m 700 "$PC"
-if grep -qx 'poison_proof=pass' "$PC/$KEY.txt" 2>/dev/null; then
-  step "poison proof: pass, cached for key $KEY ($(stat -c %y "$PC/$KEY.txt" | cut -c1-16))"
-else
-  bash "$D/provgate-poison3.sh" "$NC" "$A" "$S/poison.txt" > "$S/poison.log" 2>&1
-  grep -E '=> |poison_proof' "$S/poison.txt" | cut -c1-110
-  grep -qx 'poison_proof=pass' "$S/poison.txt" || stop "poison proof did not pass"
-  { echo "key_inputs:"; echo "$KEYTXT"; echo "lockfile_of=$CAND"; cat "$S/poison.txt"; } > "$PC/$KEY.txt"
-  step "poison proof: pass (key $KEY recorded)"
-fi
-
-# 7. /etc/nixos fast-forward, guarded
-[ "$($G rev-parse main)" = "$(git -C "$NC" rev-parse "$NBASE")" ] || stop "/etc/nixos main moved to $($G log --oneline -1 | cut -c1-80)"
-[ -z "$($G status --porcelain)" ] || stop "/etc/nixos dirty"
-$G fetch -q "$NC" HEAD && $G merge -q --ff-only FETCH_HEAD || stop "ff failed"
-[ "$($G rev-parse HEAD^{tree})" = "$(git -C "$NC" rev-parse HEAD^{tree})" ] || stop "tree differs"
-step "ff /etc/nixos -> $($G rev-parse --short HEAD), tree-equal"
-
-# 8. preswitch, then switch only on a passing verdict
-sudo -n env CANDIDATE="$NC" bash "$D/preswitch.sh" "$T" > "$S/preswitch.log" 2>&1; step "preswitch rc=$?"
-PRE=/home/hal/.hermes/cache/scratch/preswitch-$T.txt
-sudo -n grep -E '^(integrity|preflights|health|localonly|rehearsal_db|rehearsal_verdict|preswitch_complete)' "$PRE" | cut -c1-120 | tr '\n' ' '; echo
-sudo -n grep -qx 'rehearsal_verdict=pass' "$PRE" || stop "no passing rehearsal verdict"
-SYS=$(sudo -n sed -n 's/^system=//p' "$PRE")
-[ "$($G rev-parse main)" = "$(git -C "$NC" rev-parse HEAD)" ] && [ -z "$($G status --porcelain)" ] || stop "/etc/nixos changed before switch"
-sudo -n bash "$D/switch.sh" "$T" "$SYS" > "$S/switch.log" 2>&1; step "switch rc=$?"
-sudo -n grep -E '^(previous|next|switch_to_configuration_rc|healthy|switch)=?' "$S/switch.log" | cut -c1-160
-step "omniroute $(systemctl is-active omniroute.service), health $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:20128/api/health), failed units $(systemctl --failed --no-legend --plain | wc -l)"
-step "chain complete"
+# 7-8. integrate with /etc/nixos main, rehearse and switch exactly what main is. Other sessions
+#      commit to /etc/nixos too: when main moved, bring it into NC (rebasing our own commits
+#      only while they are not on main yet, with identical patches), re-verify, and rehearse the
+#      resulting commit; switch only if main is still exactly that commit and clean.
+OWN=$(git -C "$NC" rev-list --reverse "$NBASE..HEAD")
+patches() { for c in "$@"; do git -C "$NC" show "$c" | git patch-id --stable | cut -d' ' -f1; done; }
+OWNPATCH=$(patches $OWN)
+pull_main() {  # FETCH_HEAD in NC = /etc/nixos main (root-owned repo: transport by bundle)
+  local b=$S/main.bundle
+  sudo -n git -C /etc/nixos -c safe.directory='*' bundle create "$b" main > /dev/null 2>&1 \
+    && sudo -n chown hal "$b" && git -C "$NC" fetch -q "$b" main && rm -f "$b"
+}
+for attempt in 1 2 3; do
+  [ -z "$($G status --porcelain)" ] || stop "/etc/nixos dirty"
+  M=$($G rev-parse main)
+  if ! { git -C "$NC" cat-file -e "$M^{commit}" 2>/dev/null && git -C "$NC" merge-base --is-ancestor "$M" HEAD; }; then
+    pull_main || stop "cannot read /etc/nixos main"
+    [ "$(git -C "$NC" rev-parse FETCH_HEAD)" = "$M" ] || { step "main moved while reading it; retrying"; continue; }
+    if git -C "$NC" merge-base --is-ancestor HEAD "$M"; then
+      git -C "$NC" merge -q --ff-only "$M" || stop "NC fast-forward to main"
+      step "main has our commits plus $(git -C "$NC" rev-list --count "ORIG_HEAD..$M") newer: $(git -C "$NC" log --format=%s -1 "$M" | cut -c1-70)"
+    else
+      git -C "$NC" merge-base --is-ancestor "$NBASE" "$M" || stop "/etc/nixos main rewrote history below $NBASE"
+      git -C "$NC" -c user.name=aldoeliacim -c user.email=github@aldo.pw rebase -q "$M" || { git -C "$NC" rebase --abort; stop "our NixOS commits do not apply on main $M"; }
+      [ "$(patches $(git -C "$NC" rev-list --reverse "$M..HEAD"))" = "$OWNPATCH" ] || stop "rebased NixOS commits changed"
+      step "rebased our NixOS commits onto main $(git -C "$NC" rev-parse --short "$M"), patches identical"
+    fi
+    verify_nc
+  fi
+  P=$(git -C "$NC" rev-parse HEAD); T=$(git -C "$NC" rev-parse --short HEAD)
+  if [ "$($G rev-parse main)" != "$P" ]; then
+    [ "$($G rev-parse main)" = "$M" ] || { step "main moved during verification; retrying"; continue; }
+    $G fetch -q "$NC" HEAD && $G merge -q --ff-only FETCH_HEAD || { step "ff lost a race; retrying"; continue; }
+  fi
+  [ "$($G rev-parse HEAD^{tree})" = "$(git -C "$NC" rev-parse HEAD^{tree})" ] || stop "tree differs"
+  step "/etc/nixos main = $T, tree-equal"
+  sudo -n env CANDIDATE="$NC" bash "$D/preswitch.sh" "$T" > "$S/preswitch-$T.log" 2>&1; step "preswitch rc=$?"
+  PRE=/home/hal/.hermes/cache/scratch/preswitch-$T.txt
+  sudo -n grep -E '^(integrity|preflights|health|localonly|rehearsal_db|rehearsal_verdict|preswitch_complete)' "$PRE" | cut -c1-120 | tr '\n' ' '; echo
+  sudo -n grep -qx 'rehearsal_verdict=pass' "$PRE" || stop "no passing rehearsal verdict"
+  SYS=$(sudo -n sed -n 's/^system=//p' "$PRE")
+  if [ "$($G rev-parse main)" != "$P" ] || [ -n "$($G status --porcelain)" ]; then
+    step "/etc/nixos changed during the rehearsal ($($G log --oneline -1 | cut -c1-60)); re-integrating"
+    continue
+  fi
+  sudo -n bash "$D/switch.sh" "$T" "$SYS" > "$S/switch-$T.log" 2>&1; step "switch rc=$?"
+  sudo -n grep -E '^(previous|next|switch_to_configuration_rc|healthy|switch)=?' "$S/switch-$T.log" | cut -c1-160
+  step "omniroute $(systemctl is-active omniroute.service), health $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:20128/api/health), failed units $(systemctl --failed --no-legend --plain | wc -l)"
+  step "chain complete"
+  exit 0
+done
+stop "/etc/nixos kept moving: 3 integration attempts"
