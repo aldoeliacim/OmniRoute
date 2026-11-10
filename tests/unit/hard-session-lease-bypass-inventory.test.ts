@@ -5,9 +5,6 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
-import { settleConnectionFollowUpsAfterEachTest } from "../helpers/connectionFollowUps.ts";
-
-settleConnectionFollowUpsAfterEachTest();
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -355,7 +352,7 @@ const EXPECTED: Record<InventoryKind, Record<string, number>> = {
     // pick/validate the session's owner account. It selects nothing for dispatch — every
     // attempt still resolves credentials through the class-A path in chat.ts, pinned to that
     // owner's connection id — so this is a state read (class C). Two reads: the claim, and
-    // `museSessionIsOwned` deciding whether provider failover may change provider (#19574).
+    // `museSessionIsOwned` deciding whether provider failover may change provider.
     "src/sse/handlers/chat/museOwnership.ts": 2,
     "src/sse/handlers/chatHelpers.ts": 1,
     "src/sse/services/auth.ts": 4,
