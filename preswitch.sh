@@ -5,7 +5,9 @@ TAG=$1
 C=${CANDIDATE:?set CANDIDATE to the gated nixos candidate directory}
 OUT=/home/hal/.hermes/cache/scratch/preswitch-$TAG.txt
 : > "$OUT"; chown hal "$OUT"
-S=$(sudo -u hal nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths "path:$C#nixosConfigurations.huitecoya.config.system.build.toplevel" 2>>"$OUT.err")
+BUILD_MODE=()
+[ "${PRESWITCH_IMPURE:-0}" = 1 ] && BUILD_MODE+=(--impure)
+S=$(sudo -u hal nix --extra-experimental-features 'nix-command flakes' build "${BUILD_MODE[@]}" --no-link --print-out-paths "path:$C#nixosConfigurations.huitecoya.config.system.build.toplevel" 2>>"$OUT.err")
 echo "system=$S" >> "$OUT"
 [ -n "$S" ] || { echo "preswitch=FAILED build" >> "$OUT"; exit 1; }
 B=/var/backups/omniroute/$(date -u +%Y%m%dT%H%M%S)Z-pre-$TAG
