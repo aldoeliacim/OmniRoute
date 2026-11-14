@@ -43,9 +43,15 @@ healthy() {
     sleep 2
     [ "$(readlink -f /run/current-system)" = "$1" ] || continue
     [ "$(systemctl is-active omniroute)" = active ] || continue
-    [ "$(systemctl show omniroute -p ActiveEnterTimestampMonotonic --value)" -gt "$STARTED" ] || continue
     local now; now=$(systemctl show omniroute -p MainPID --value)
     [ "$now" != 0 ] || continue
+    # A byte-identical unit may be deliberately retained by NixOS. Accept its
+    # unchanged process only if both its PID and activation timestamp remain
+    # exactly the pre-switch values; changed units still require a fresh start.
+    local entered; entered=$(systemctl show omniroute -p ActiveEnterTimestampMonotonic --value)
+    if [ "$entered" -le "$STARTED" ]; then
+      [ "$UNCHANGED_UNIT" = 1 ] && [ "$now" = "$BEFORE_PID" ] && [ "$entered" = "$STARTED" ] || continue
+    fi
     if [ "$now" = "$pid" ] && [ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$HEALTH")" = 200 ]; then
       log "healthy system=$1 pid=$now after_s=$((i * 2))"; return 0
     fi
@@ -54,6 +60,12 @@ healthy() {
   return 1
 }
 STARTED=$(systemctl show omniroute -p ActiveEnterTimestampMonotonic --value)
+BEFORE_PID=$(systemctl show omniroute -p MainPID --value)
+UNCHANGED_UNIT=0
+if cmp -s "$PREV/etc/systemd/system/omniroute.service" "$NEW/etc/systemd/system/omniroute.service"; then
+  UNCHANGED_UNIT=1
+fi
+log "unchanged_omniroute_unit=$UNCHANGED_UNIT before_pid=$BEFORE_PID"
 
 BACKUP=""
 if [ "$OLD_HASH" != "$NEW_HASH" ] || [ "$CUR_VERSION" != "$NEW_VERSION" ]; then
