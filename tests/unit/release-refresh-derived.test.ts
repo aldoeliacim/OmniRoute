@@ -448,10 +448,23 @@ describe("refreshDerived with the real gate plan (README + mirrors + state)", ()
   const realFile = (rel: string) => fs.readFileSync(path.join(REPO, rel), "utf8");
   const LOCALES = ["pt-BR", "fa"];
 
-  function realFixture(opts: { staleLocale?: string } = {}) {
-    const files: Record<string, string> = { "README.md": realFile("README.md") };
+  function realFixture(opts: { staleLocale?: string; keepCensus?: boolean } = {}) {
+    const withoutCensus = (text: string) =>
+      opts.keepCensus
+        ? text
+        : text
+            .split("\n")
+            .filter((line) => !line.includes("Dependabot"))
+            .join("\n");
+    // The historical contributor census can coincidentally equal the migration count. It is not
+    // a derived claim: exclude it from the positive fixture, and exercise the collision below.
+    const files: Record<string, string> = { "README.md": withoutCensus(realFile("README.md")) };
     for (const l of LOCALES)
-      files[`docs/i18n/${l}/README.md`] = realFile(`docs/i18n/${l}/README.md`);
+      files[`docs/i18n/${l}/README.md`] = withoutCensus(realFile(`docs/i18n/${l}/README.md`));
+    if (opts.keepCensus) {
+      const count = JSON.parse(realFile("docs/reference/derived-facts.json")).migrations;
+      for (const p of Object.keys(files)) files[p] += `\n${count} unrelated collision-sentinel\n`;
+    }
     const src = sha256(files["README.md"]);
     const locales: Record<string, object> = {};
     for (const l of LOCALES) {
@@ -478,6 +491,9 @@ describe("refreshDerived with the real gate plan (README + mirrors + state)", ()
     const root = realFixture();
     const facts = await snapshotFacts();
     const before = Number(facts.migrations) - 1;
+    const originalMirrors = Object.fromEntries(
+      LOCALES.map((l) => [l, read(root, `docs/i18n/${l}/README.md`)])
+    );
     const r = await refreshDerived({ root, only: ["numbers"], facts });
     assert.deepEqual(r.manual, [], JSON.stringify(r.manual, null, 1));
     assert.equal(refreshExitCode(r, { check: false }), 0);
@@ -487,7 +503,7 @@ describe("refreshDerived with the real gate plan (README + mirrors + state)", ()
     assert.ok(!readme.includes(`${before} migrations`), "README lost the old count");
     for (const l of LOCALES) {
       const mirror = read(root, `docs/i18n/${l}/README.md`)!;
-      assert.notEqual(mirror, realFile(`docs/i18n/${l}/README.md`), `${l} mirror rewritten`);
+      assert.notEqual(mirror, originalMirrors[l], `${l} mirror rewritten`);
     }
     const state = JSON.parse(read(root, ".i18n-state.json")!);
     const entry = state.sources["README.md"];
@@ -498,6 +514,39 @@ describe("refreshDerived with the real gate plan (README + mirrors + state)", ()
       assert.equal(entry.locales[l].target_hash, sha256(mirror), `${l} target hash = file`);
       assert.deepEqual(entry.locales[l].section_hashes, ["keep"], "section hashes untouched");
     }
+  });
+
+  it("an unrelated census count matching migrations is not certified or rewritten", async () => {
+    const root = realFixture({ keepCensus: true });
+    const beforeState = JSON.parse(read(root, ".i18n-state.json")!).sources["README.md"];
+    const beforeCensus = Object.fromEntries(
+      ["README.md", ...LOCALES.map((l) => `docs/i18n/${l}/README.md`)].map((p) => [
+        p,
+        read(root, p)!
+          .split("\n")
+          .filter((line) => line.includes("Dependabot")),
+      ])
+    );
+    const r = await refreshDerived({ root, only: ["numbers"], facts: await snapshotFacts() });
+    for (const l of LOCALES) {
+      const p = `docs/i18n/${l}/README.md`;
+      assert.ok(r.manual.some((m) => m.path === p && m.label === "DB migrations count"));
+      assert.deepEqual(
+        read(root, p)!
+          .split("\n")
+          .filter((line) => line.includes("Dependabot")),
+        beforeCensus[p]
+      );
+    }
+    assert.deepEqual(
+      read(root, "README.md")!
+        .split("\n")
+        .filter((line) => line.includes("Dependabot")),
+      beforeCensus["README.md"]
+    );
+    const afterState = JSON.parse(read(root, ".i18n-state.json")!).sources["README.md"];
+    for (const l of LOCALES)
+      assert.equal(afterState.locales[l].source_hash, beforeState.locales[l].source_hash);
   });
 
   it("a locale that was already stale keeps its source hash (never certified)", async () => {
