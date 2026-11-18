@@ -20,7 +20,7 @@ import {
   refreshI18nStateEntry,
   sha256,
 } from "../../scripts/release/lib/derived-mirrors.mjs";
-import { serializeFacts } from "../../scripts/release/facts.mjs";
+import { loadFactsSnapshot, serializeFacts } from "../../scripts/release/facts.mjs";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -448,23 +448,34 @@ describe("refreshDerived with the real gate plan (README + mirrors + state)", ()
   const realFile = (rel: string) => fs.readFileSync(path.join(REPO, rel), "utf8");
   const LOCALES = ["pt-BR", "fa"];
 
-  function realFixture(opts: { staleLocale?: string; keepCensus?: boolean } = {}) {
-    const withoutCensus = (text: string) =>
-      opts.keepCensus
-        ? text
-        : text
-            .split("\n")
-            .filter((line) => !line.includes("Dependabot"))
-            .join("\n");
-    // The historical contributor census can coincidentally equal the migration count. It is not
-    // a derived claim: exclude it from the positive fixture, and exercise the collision below.
-    const files: Record<string, string> = { "README.md": withoutCensus(realFile("README.md")) };
-    for (const l of LOCALES)
-      files[`docs/i18n/${l}/README.md`] = withoutCensus(realFile(`docs/i18n/${l}/README.md`));
-    if (opts.keepCensus) {
-      const count = JSON.parse(realFile("docs/reference/derived-facts.json")).migrations;
-      for (const p of Object.keys(files)) files[p] += `\n${count} unrelated collision-sentinel\n`;
-    }
+  // The README database row (better-sqlite3 + LowDB, untranslated in every mirror) carries the
+  // migrations claim the gate rewrites; fa writes the count in Persian digits. Any OTHER line that
+  // happens to show the same number makes the mirror carry ambiguous, and the refresh then
+  // correctly asks for a manual edit (v3.8.55 cut, 2026-11-16: "240 migrations" next to
+  // "240 by Dependabot" in the PR census). Those coincidental lines are left out, so the outcome
+  // depends on the carry logic, not on what else the live docs happen to say.
+  const isDatabaseRow = (l: string) =>
+    l.includes("<td nowrap><b>") && l.includes("better-sqlite3") && l.includes("LowDB");
+  const toDigits = (n: number, zero: number) =>
+    String(n).replace(/\d/g, (d) => String.fromCodePoint(zero + Number(d)));
+  function withoutCoincidences(text: string, count: number) {
+    const forms = [String(count), toDigits(count, 0x6f0), toDigits(count, 0x660)];
+    const same = new RegExp(`(?<![\\d۰-۹٠-٩])(?:${forms.join("|")})(?![\\d۰-۹٠-٩])`);
+    return text
+      .split("\n")
+      .filter((l) => isDatabaseRow(l) || !same.test(l))
+      .join("\n");
+  }
+
+  function realFixture(opts: { staleLocale?: string } = {}) {
+    const count = Number((loadFactsSnapshot(REPO) as Record<string, unknown>).migrations);
+    const doc = (rel: string) => {
+      const text = realFile(rel);
+      assert.ok(text.split("\n").some(isDatabaseRow), `${rel}: the database row is missing`);
+      return withoutCoincidences(text, count);
+    };
+    const files: Record<string, string> = { "README.md": doc("README.md") };
+    for (const l of LOCALES) files[`docs/i18n/${l}/README.md`] = doc(`docs/i18n/${l}/README.md`);
     const src = sha256(files["README.md"]);
     const locales: Record<string, object> = {};
     for (const l of LOCALES) {
@@ -491,9 +502,6 @@ describe("refreshDerived with the real gate plan (README + mirrors + state)", ()
     const root = realFixture();
     const facts = await snapshotFacts();
     const before = Number(facts.migrations) - 1;
-    const originalMirrors = Object.fromEntries(
-      LOCALES.map((l) => [l, read(root, `docs/i18n/${l}/README.md`)])
-    );
     const r = await refreshDerived({ root, only: ["numbers"], facts });
     assert.deepEqual(r.manual, [], JSON.stringify(r.manual, null, 1));
     assert.equal(refreshExitCode(r, { check: false }), 0);
@@ -503,7 +511,13 @@ describe("refreshDerived with the real gate plan (README + mirrors + state)", ()
     assert.ok(!readme.includes(`${before} migrations`), "README lost the old count");
     for (const l of LOCALES) {
       const mirror = read(root, `docs/i18n/${l}/README.md`)!;
-      assert.notEqual(mirror, originalMirrors[l], `${l} mirror rewritten`);
+      const input = withoutCoincidences(realFile(`docs/i18n/${l}/README.md`), before);
+      assert.notEqual(mirror, input, `${l} mirror rewritten`);
+      assert.match(
+        mirror,
+        new RegExp(`${before + 1}|${toDigits(before + 1, 0x6f0)}`),
+        `${l} mirror carries the new count`
+      );
     }
     const state = JSON.parse(read(root, ".i18n-state.json")!);
     const entry = state.sources["README.md"];
@@ -517,7 +531,21 @@ describe("refreshDerived with the real gate plan (README + mirrors + state)", ()
   });
 
   it("an unrelated census count matching migrations is not certified or rewritten", async () => {
-    const root = realFixture({ keepCensus: true });
+    const root = realFixture();
+    const count = (await snapshotFacts()).migrations - 1;
+    for (const rel of ["README.md", ...LOCALES.map((l) => `docs/i18n/${l}/README.md`)]) {
+      fs.appendFileSync(path.join(root, rel), `\n${count} by Dependabot\n`);
+    }
+    const state = JSON.parse(read(root, ".i18n-state.json")!);
+    const sourceHash = sha256(read(root, "README.md")!);
+    state.sources["README.md"].source_hash = sourceHash;
+    for (const l of LOCALES) {
+      state.sources["README.md"].locales[l].source_hash = sourceHash;
+      state.sources["README.md"].locales[l].target_hash = sha256(
+        read(root, `docs/i18n/${l}/README.md`)!
+      );
+    }
+    fs.writeFileSync(path.join(root, ".i18n-state.json"), JSON.stringify(state));
     const beforeState = JSON.parse(read(root, ".i18n-state.json")!).sources["README.md"];
     const beforeCensus = Object.fromEntries(
       ["README.md", ...LOCALES.map((l) => `docs/i18n/${l}/README.md`)].map((p) => [
