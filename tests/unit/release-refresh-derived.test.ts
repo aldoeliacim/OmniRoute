@@ -530,6 +530,53 @@ describe("refreshDerived with the real gate plan (README + mirrors + state)", ()
     }
   });
 
+  it("an unrelated census count matching migrations is not certified or rewritten", async () => {
+    const root = realFixture();
+    const count = (await snapshotFacts()).migrations - 1;
+    for (const rel of ["README.md", ...LOCALES.map((l) => `docs/i18n/${l}/README.md`)]) {
+      fs.appendFileSync(path.join(root, rel), `\n${count} by Dependabot\n`);
+    }
+    const state = JSON.parse(read(root, ".i18n-state.json")!);
+    const sourceHash = sha256(read(root, "README.md")!);
+    state.sources["README.md"].source_hash = sourceHash;
+    for (const l of LOCALES) {
+      state.sources["README.md"].locales[l].source_hash = sourceHash;
+      state.sources["README.md"].locales[l].target_hash = sha256(
+        read(root, `docs/i18n/${l}/README.md`)!
+      );
+    }
+    fs.writeFileSync(path.join(root, ".i18n-state.json"), JSON.stringify(state));
+    const beforeState = JSON.parse(read(root, ".i18n-state.json")!).sources["README.md"];
+    const beforeCensus = Object.fromEntries(
+      ["README.md", ...LOCALES.map((l) => `docs/i18n/${l}/README.md`)].map((p) => [
+        p,
+        read(root, p)!
+          .split("\n")
+          .filter((line) => line.includes("Dependabot")),
+      ])
+    );
+    const r = await refreshDerived({ root, only: ["numbers"], facts: await snapshotFacts() });
+    for (const l of LOCALES) {
+      const p = `docs/i18n/${l}/README.md`;
+      assert.ok(r.manual.some((m) => m.path === p && m.label === "DB migrations count"));
+      assert.deepEqual(
+        read(root, p)!
+          .split("\n")
+          .filter((line) => line.includes("Dependabot")),
+        beforeCensus[p]
+      );
+    }
+    assert.deepEqual(
+      read(root, "README.md")!
+        .split("\n")
+        .filter((line) => line.includes("Dependabot")),
+      beforeCensus["README.md"]
+    );
+    const afterState = JSON.parse(read(root, ".i18n-state.json")!).sources["README.md"];
+    for (const l of LOCALES)
+      assert.equal(afterState.locales[l].source_hash, beforeState.locales[l].source_hash);
+  });
+
   it("a locale that was already stale keeps its source hash (never certified)", async () => {
     const root = realFixture({ staleLocale: "pt-BR" });
     const r = await refreshDerived({ root, only: ["numbers"], facts: await snapshotFacts() });
