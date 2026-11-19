@@ -93,24 +93,9 @@ async function readPortalBody(
   try {
     if (response.status < 200 || response.status >= 300) return {};
     if (Number(response.headers.get("content-length")) > limit) return {};
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    while (true) {
-      if (signal.aborted || Date.now() >= deadline) return {};
-      const { done, value } = await reader.read();
-      if (signal.aborted || Date.now() >= deadline) return {};
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) return {};
-      chunks.push(value);
-    }
+    const bytes = await readPortalBytes(reader, signal, deadline, limit);
+    if (!bytes) return {};
     complete = true;
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
     return toRecord(JSON.parse(new TextDecoder().decode(bytes)));
   } catch {
     // Invalid or unreadable JSON is unavailable evidence, never a zero allowance.
@@ -120,6 +105,33 @@ async function readPortalBody(
     if (!complete) cancel();
     reader.releaseLock();
   }
+}
+
+/** Keep the byte budget and absolute read deadline independent of JSON/schema parsing. */
+async function readPortalBytes(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal,
+  deadline: number,
+  limit: number
+): Promise<Uint8Array | null> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    if (signal.aborted || Date.now() >= deadline) return null;
+    const { done, value } = await reader.read();
+    if (signal.aborted || Date.now() >= deadline) return null;
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) return null;
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 
 function isAuthRejected(status: number): boolean {
