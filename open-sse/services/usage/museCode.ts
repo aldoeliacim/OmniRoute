@@ -9,9 +9,10 @@ services/museSubscriptionUsage.ts); this fetcher turns it into `session` / `week
 Until the connection has served a request there is no reading yet: the fetcher then reports only
 the subscription tier captured when the key was minted (`subsTierName`, `subsTierId`,
 `isSubsActive`, `hasPaymentMethod`) and leaves every quota field unreported, so missing usage is
-never mistaken for an exhausted (or an unused) allowance. No network call is made either way.
+never mistaken for an exhausted (or an unused) allowance. A configured console session can refresh quota independently of inference traffic.
 */
 
+import { getMuseConsoleUsage } from "./museConsole.ts";
 import { toRecord } from "./scalars.ts";
 import { museUsageQuotas, readStoredMuseSubscriptionUsage } from "../museSubscriptionUsage.ts";
 
@@ -47,7 +48,7 @@ function describeSubscription(psd: JsonRecord): { metadata: JsonRecord; summary:
 }
 
 /** Muse Code usage: the last reported session/weekly usage, plus the subscription tier. */
-export async function getMuseUsage(
+async function getStoredMuseUsage(
   _accessToken?: string,
   providerSpecificData: Record<string, unknown> = {},
   _connectionId?: string
@@ -71,4 +72,28 @@ export async function getMuseUsage(
     observedAt: usage.observedAt,
     message: `${summary} Usage as of ${usage.observedAt}, reported by Meta with the last response.`,
   };
+}
+
+/** Prefer configured live console data, then preserve the last observed stream reading. */
+export async function getMuseUsage(
+  accessToken?: string,
+  providerSpecificData: Record<string, unknown> = {},
+  connectionId?: string
+): Promise<JsonRecord> {
+  const psd = toRecord(providerSpecificData);
+  const fallback = await getStoredMuseUsage(accessToken, psd, connectionId);
+  const consoleConfigured = Boolean(psd.museConsoleSession || process.env.MUSE_CONSOLE_SESSION);
+  if (!consoleConfigured && fallback.quotas) return fallback;
+  const live = await getMuseConsoleUsage(psd);
+  if (!("message" in live)) {
+    return {
+      ...fallback,
+      plan: live.plan,
+      quotas: live.quotas,
+      resetAt: live.quotas.session?.resetAt ?? live.quotas.weekly?.resetAt ?? null,
+      observedAt: undefined,
+      message: "Live Muse Code console quota.",
+    };
+  }
+  return { ...fallback, message: `${fallback.message} ${live.message}` };
 }
