@@ -570,3 +570,22 @@ test("non-success portal status cancels an unreadable body without waiting for i
   assert.match(String(result.message), /expired|re-paste/);
   assert.equal(cancelled, true);
 });
+
+test("a stalled native portal body is cancelled within the request budget", async () => {
+  let cancelled = false;
+  stubFetch(
+    () =>
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled = true;
+          },
+        })
+      )
+  );
+  const start = performance.now();
+  const result = await getMuseUsage(undefined, { museConsoleSession: FAKE_SESSION });
+  assert.equal("quotas" in result, false);
+  assert.equal(cancelled, true);
+  assert.ok(performance.now() - start < 12000, "the body must not outlive the bounded request");
+});
