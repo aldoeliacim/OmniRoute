@@ -140,6 +140,28 @@ function readRetryAfterSeconds(headers: Headers): number | null {
  * must still produce a non-empty `message` so the client never sees an opaque
  * frame (never crash the stream on a malformed body).
  */
+function buildChatErrorDataLine(
+  text: string,
+  meta: { status: number; retryAfterSeconds: number | null }
+): string {
+  const trimmed = text.trim();
+  let parsed: Record<string, unknown> | null = null;
+  if (trimmed) {
+    try {
+      const candidate = JSON.parse(trimmed);
+      if (candidate && typeof candidate === "object") parsed = candidate as Record<string, unknown>;
+    } catch {
+      parsed = null;
+    }
+  }
+  const fallback = { error: { message: trimmed || "stream_error", type: "stream_error" } };
+  return JSON.stringify({
+    ...(parsed ?? fallback),
+    status_code: meta.status,
+    ...(meta.retryAfterSeconds !== null ? { retry_after_seconds: meta.retryAfterSeconds } : {}),
+  });
+}
+
 function buildResponsesErrorDataLine(
   text: string,
   meta: { status: number; retryAfterSeconds: number | null }
@@ -751,14 +773,17 @@ export async function withEarlyStreamKeepalive(
             // change. Frame the (already-sanitized) body as an in-band error event
             // instead of forwarding raw JSON, which would be malformed SSE.
             const text = response.body ? await response.text().catch(() => "") : "";
+            const errorMeta = {
+              status: response.status,
+              retryAfterSeconds: readRetryAfterSeconds(response.headers),
+            };
             const dataLine =
               errorFrameFormat === "responses"
-                ? buildResponsesErrorDataLine(text, {
-                    status: response.status,
-                    retryAfterSeconds: readRetryAfterSeconds(response.headers),
-                  })
-                : text.trim() ||
-                  JSON.stringify({ error: { message: "stream_error", type: "stream_error" } });
+                ? buildResponsesErrorDataLine(text, errorMeta)
+                : errorFrameFormat === "chat"
+                  ? buildChatErrorDataLine(text, errorMeta)
+                  : text.trim() ||
+                    JSON.stringify({ error: { message: "stream_error", type: "stream_error" } });
             const framed =
               errorFrameFormat === "anthropic"
                 ? `event: error\ndata: ${dataLine}\n\n`
