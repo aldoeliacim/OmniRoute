@@ -46,19 +46,22 @@ export function matchProviderSafetyStop(
 ): { status: number; code: string } | null {
   let code = typeof input.code === "string" ? input.code : "";
   if (!PROVIDER_SAFETY_ERROR_CODES.has(code)) {
-    if (
-      (input.code !== undefined &&
-        input.code !== null &&
-        input.code !== "" &&
-        input.code !== "invalid_request_error" &&
-        input.code !== "bad_request") ||
-      input.type !== "invalid_request_error" ||
-      input.message !==
-        "This request was blocked by our safety systems. Reason: Potentially unintended activity."
-    ) {
-      return null;
-    }
-    // A bounded local label preserves a legacy stop without inventing its upstream code.
+    const legacyStop =
+      (input.code === undefined ||
+        input.code === null ||
+        input.code === "" ||
+        input.code === "invalid_request_error" ||
+        input.code === "bad_request") &&
+      input.type === "invalid_request_error" &&
+      input.message ===
+        "This request was blocked by our safety systems. Reason: Potentially unintended activity.";
+    const cyberStop =
+      (input.code === undefined || input.code === null || input.code === "") &&
+      input.type === "invalid_request" &&
+      input.message ===
+        "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request. If you’re doing authorized security work that requires more cyber permissive safeguards, apply for Daybreak access via https://platform.openai.com/settings/organization/status-and-access before retrying.";
+    if (!legacyStop && !cyberStop) return null;
+    // A bounded local label preserves an explicit stop without inventing its upstream code.
     code = "provider_safety_rejection";
   }
   const status = input.status ?? (code === "misalignment_policy_violation" ? 403 : 400);
