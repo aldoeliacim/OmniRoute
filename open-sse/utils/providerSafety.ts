@@ -36,6 +36,30 @@ export function isRequestScopedMisalignmentRefusal(input: ProviderSafetyInput): 
   );
 }
 
+/** Match the bounded legacy refusal without overriding another structured error code. */
+function isLegacySafetyStop(input: ProviderSafetyInput): boolean {
+  return (
+    (input.code === undefined ||
+      input.code === null ||
+      input.code === "" ||
+      input.code === "invalid_request_error" ||
+      input.code === "bad_request") &&
+    input.type === "invalid_request_error" &&
+    input.message ===
+      "This request was blocked by our safety systems. Reason: Potentially unintended activity."
+  );
+}
+
+/** Match the exact cyber-policy refusal; unknown prose remains an ordinary error. */
+function isCyberSafetyStop(input: ProviderSafetyInput): boolean {
+  return (
+    (input.code === undefined || input.code === null || input.code === "") &&
+    input.type === "invalid_request" &&
+    input.message ===
+      "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request. If you’re doing authorized security work that requires more cyber permissive safeguards, apply for Daybreak access via https://platform.openai.com/settings/organization/status-and-access before retrying."
+  );
+}
+
 /**
  * Match an explicit protocol safety stop by its structured fields, without inferring a
  * private detector from prose. Independent of PROVIDER_SAFETY_STOPS_TERMINAL: account
@@ -46,21 +70,7 @@ export function matchProviderSafetyStop(
 ): { status: number; code: string } | null {
   let code = typeof input.code === "string" ? input.code : "";
   if (!PROVIDER_SAFETY_ERROR_CODES.has(code)) {
-    const legacyStop =
-      (input.code === undefined ||
-        input.code === null ||
-        input.code === "" ||
-        input.code === "invalid_request_error" ||
-        input.code === "bad_request") &&
-      input.type === "invalid_request_error" &&
-      input.message ===
-        "This request was blocked by our safety systems. Reason: Potentially unintended activity.";
-    const cyberStop =
-      (input.code === undefined || input.code === null || input.code === "") &&
-      input.type === "invalid_request" &&
-      input.message ===
-        "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request. If you’re doing authorized security work that requires more cyber permissive safeguards, apply for Daybreak access via https://platform.openai.com/settings/organization/status-and-access before retrying.";
-    if (!legacyStop && !cyberStop) return null;
+    if (!isLegacySafetyStop(input) && !isCyberSafetyStop(input)) return null;
     // A bounded local label preserves an explicit stop without inventing its upstream code.
     code = "provider_safety_rejection";
   }
