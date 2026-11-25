@@ -357,6 +357,11 @@ export function isClaudeMinuteRateLimitText(errorText: string): boolean {
  * cooldown. Require weekly provenance from the persisted upstream error: either
  * a named weekly window or Claude's native account-rate-limit quota wording.
  */
+// `7d` counts only as a standalone token. A bare substring match misread request
+// ids and hex runs (`req_7d9f`, `ab7d12`) as the weekly window; the boundary keeps
+// `7d window`, `limit=7d`, and `7d quota` while rejecting any letter/digit neighbour.
+const WEEKLY_7D_TOKEN_RE = /(?<![a-z0-9])7d(?![a-z0-9])/;
+
 export function isClaudeWeeklyQuota429Signal(errorText: string | null | undefined): boolean {
   if (!errorText) return false;
   const lower = errorText.toLowerCase();
@@ -365,7 +370,7 @@ export function isClaudeWeeklyQuota429Signal(errorText: string | null | undefine
     lower.includes("seven_day") ||
     lower.includes("seven day") ||
     lower.includes("7-day") ||
-    lower.includes("7d") ||
+    WEEKLY_7D_TOKEN_RE.test(lower) ||
     (lower.includes("would exceed your account's rate limit") &&
       isExplicitClaudeQuota429Text(errorText))
   );

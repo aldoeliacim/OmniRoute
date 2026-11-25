@@ -471,12 +471,17 @@ const TRUE_ENV_VALUES = new Set(["1", "true", "yes", "on"]);
 
 declare global {
   var __omnirouteConnRecovery:
-    { initialized: boolean; interval: ReturnType<typeof setInterval> | null } | undefined;
+    | {
+        initialized: boolean;
+        interval: ReturnType<typeof setInterval> | null;
+        startupTimer?: ReturnType<typeof setTimeout> | null;
+      }
+    | undefined;
 }
 
 function getRecoveryState() {
   if (!globalThis.__omnirouteConnRecovery) {
-    globalThis.__omnirouteConnRecovery = { initialized: false, interval: null };
+    globalThis.__omnirouteConnRecovery = { initialized: false, interval: null, startupTimer: null };
   }
   return globalThis.__omnirouteConnRecovery;
 }
@@ -554,18 +559,24 @@ export function initConnectionRecoveryScheduler(
     `${RECOVERY_LOG_PREFIX} Starting proactive cooldown recovery (tick every ${Math.round(tickMs / 1000)}s)`
   );
 
-  // Delay the first tick a little so it never piles onto cold-start work.
-  const timer = setTimeout(() => {
+  // Delay the first tick a little so it never piles onto cold-start work. The handle lives in
+  // module state so stop() can cancel it while it is still pending.
+  state.startupTimer = setTimeout(() => {
+    state.startupTimer = null;
     runTick();
     state.interval = setInterval(runTick, tickMs);
     (state.interval as { unref?: () => void } | undefined)?.unref?.();
   }, 15_000);
-  (timer as { unref?: () => void } | undefined)?.unref?.();
+  (state.startupTimer as { unref?: () => void } | undefined)?.unref?.();
 }
 
-/** Stop the scheduler (tests / hot-reload). */
+/** Stop the scheduler (tests / hot-reload). Cancels a pending startup timer too. */
 export function stopConnectionRecoveryScheduler(): void {
   const state = getRecoveryState();
+  if (state.startupTimer) {
+    clearTimeout(state.startupTimer);
+    state.startupTimer = null;
+  }
   if (state.interval) {
     clearInterval(state.interval);
     state.interval = null;

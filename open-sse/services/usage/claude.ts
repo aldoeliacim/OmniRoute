@@ -239,10 +239,19 @@ function staleFromCache(cached: CachedClaudeUsage): ClaudeUsageResult {
  *  - plan windows seen in a newer response's rate-limit headers replace an older read
  *    (see observeClaudeUsageHeaders).
  */
+export interface ClaudeUsageOptions {
+  forceRefresh?: boolean;
+  /**
+   * Skip the cached success entirely (scheduled early-reset re-probe). Without this the
+   * 15-min success TTL serves the cache and the ~5-min re-probe never reaches Anthropic.
+   */
+  bypassSuccessCache?: boolean;
+}
+
 export function getClaudeUsage(
   accessToken?: string,
-  connectionIdOrOptions?: string | { forceRefresh?: boolean },
-  maybeOptions: { forceRefresh?: boolean } = {}
+  connectionIdOrOptions?: string | ClaudeUsageOptions,
+  maybeOptions: ClaudeUsageOptions = {}
 ): Promise<ClaudeUsageResult> {
   const usage = getClaudeUsageFromEndpoint(accessToken, connectionIdOrOptions, maybeOptions);
   if (!accessToken) return usage;
@@ -266,8 +275,8 @@ export function getClaudeUsageEndpointReadAt(accessToken?: string): number | nul
 
 function getClaudeUsageFromEndpoint(
   accessToken?: string,
-  connectionIdOrOptions?: string | { forceRefresh?: boolean },
-  maybeOptions: { forceRefresh?: boolean } = {}
+  connectionIdOrOptions?: string | ClaudeUsageOptions,
+  maybeOptions: ClaudeUsageOptions = {}
 ): Promise<ClaudeUsageResult> {
   const connectionId =
     typeof connectionIdOrOptions === "string" ? connectionIdOrOptions : undefined;
@@ -282,9 +291,13 @@ function getClaudeUsageFromEndpoint(
 
   const key = hashClaudeCredential(accessToken);
   const cached = lastSuccessfulUsage.get(key);
-  const reuseForMs = options.forceRefresh
-    ? CLAUDE_USAGE_FORCED_MIN_INTERVAL_MS
-    : CLAUDE_USAGE_SUCCESS_TTL_MS;
+  // `bypassSuccessCache` (scheduled early-reset re-probe) skips the cached success entirely so
+  // the probe reaches the live endpoint; the default/manual paths keep their TTL behaviour.
+  const reuseForMs = options.bypassSuccessCache
+    ? 0
+    : options.forceRefresh
+      ? CLAUDE_USAGE_FORCED_MIN_INTERVAL_MS
+      : CLAUDE_USAGE_SUCCESS_TTL_MS;
   if (cached && !cached.expired && Date.now() - cached.fetchedAt < reuseForMs) {
     return Promise.resolve(cached.value);
   }

@@ -963,7 +963,10 @@ export async function registerNodejs(): Promise<void> {
           m.initConnectionRecoveryScheduler({
             reprobeConnection: async (connectionId: string) => {
               const { fetchAndPersistProviderLimits } = await import("@/lib/usage/providerLimits");
-              await fetchAndPersistProviderLimits(connectionId, "scheduled");
+              // Bypass the Claude 15-min success cache so the ~5-min probe reaches Anthropic.
+              await fetchAndPersistProviderLimits(connectionId, "scheduled", {
+                bypassSuccessCache: true,
+              });
             },
           })
         )

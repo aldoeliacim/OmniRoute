@@ -1010,6 +1010,7 @@ async function fetchLiveProviderLimitsWithOptions(
   connectionId: string,
   options: {
     forceRefresh?: boolean;
+    bypassSuccessCache?: boolean;
     allowRotatingRefresh?: boolean;
     includeResetCredits?: boolean;
   } = {}
@@ -1254,7 +1255,12 @@ function cacheReadObservedAt(
 export async function fetchAndPersistProviderLimits(
   connectionId: string,
   source: SyncSource = "manual",
-  opts: { allowRotatingRefresh?: boolean; includeResetCredits?: boolean } = {}
+  opts: {
+    allowRotatingRefresh?: boolean;
+    includeResetCredits?: boolean;
+    /** Scheduled early-reset re-probe: bypass the Claude success cache (see ClaudeUsageOptions). */
+    bypassSuccessCache?: boolean;
+  } = {}
 ): Promise<{
   connection: ProviderConnectionLike;
   usage: JsonRecord;
@@ -1265,6 +1271,7 @@ export async function fetchAndPersistProviderLimits(
   const readStartedAt = new Date().toISOString();
   const { connection, usage, codexFence } = await fetchLiveProviderLimitsWithOptions(connectionId, {
     forceRefresh: source === "manual",
+    bypassSuccessCache: opts.bypassSuccessCache,
     allowRotatingRefresh: opts.allowRotatingRefresh,
     includeResetCredits: opts.includeResetCredits,
   });

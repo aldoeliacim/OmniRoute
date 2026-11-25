@@ -135,7 +135,7 @@ export type { UsageFetcherProvider } from "./usage/fetcherProviders.ts";
  */
 export async function getUsageForProvider(
   connection: UsageProviderConnection,
-  options: { forceRefresh?: boolean; includePlan?: boolean } = {}
+  options: { forceRefresh?: boolean; bypassSuccessCache?: boolean; includePlan?: boolean } = {}
 ) {
   const { id, provider, accessToken, apiKey, providerSpecificData, projectId, email } = connection;
 
@@ -175,6 +175,7 @@ export async function getUsageForProvider(
     case "claude":
       return await getClaudeUsage(accessToken, id || "", {
         forceRefresh: options.forceRefresh === true,
+        bypassSuccessCache: options.bypassSuccessCache === true,
       });
     case "codex":
       // The Codex leaf gates at the actual fetch boundary, after proxy
