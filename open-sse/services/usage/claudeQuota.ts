@@ -363,7 +363,7 @@ const WEEKLY_7D_TOKEN_RE = /(?<![a-z0-9_])7d(?![a-z0-9_])/;
 // in the next pair (`request_id=x;limit=7d`) still counts. Only whole identifier keys match
 // (`\b`), so `valid=7d` or `period=7d` survive.
 const ID_KEY_VALUE_RE =
-  /\b(?:[a-z0-9]+_)*(?:id|uuid|req|request|trace|span)(?:_[a-z0-9]+)*[-.=:][^\s;,&]*/g;
+  /\b(?:[a-z0-9]+[_-])*(?:id|uuid|req|request|trace|span)(?:[_-][a-z0-9]+)*["']?\s*[-.=:]\s*["']?[^\s;,&"'}\]=:]*/g;
 
 /**
  * A weekly reset event cannot release an unrelated Claude RPM or monthly-spend
@@ -373,12 +373,16 @@ const ID_KEY_VALUE_RE =
 export function isClaudeWeeklyQuota429Signal(errorText: string | null | undefined): boolean {
   if (!errorText) return false;
   const lower = errorText.toLowerCase();
+  // Every window test runs on the identifier-masked text: a key that contains `weekly` or
+  // `seven_day` is an identifier, and so is its value. Only the native account-rate-limit
+  // sentence (which has spaces and no key) is tested on the raw text.
+  const windowText = lower.replace(ID_KEY_VALUE_RE, " ");
   return (
-    lower.includes("weekly") ||
-    lower.includes("seven_day") ||
-    lower.includes("seven day") ||
-    lower.includes("7-day") ||
-    WEEKLY_7D_TOKEN_RE.test(lower.replace(ID_KEY_VALUE_RE, " ")) ||
+    windowText.includes("weekly") ||
+    windowText.includes("seven_day") ||
+    windowText.includes("seven day") ||
+    windowText.includes("7-day") ||
+    WEEKLY_7D_TOKEN_RE.test(windowText) ||
     (lower.includes("would exceed your account's rate limit") &&
       isExplicitClaudeQuota429Text(errorText))
   );
