@@ -352,16 +352,24 @@ export function isClaudeMinuteRateLimitText(errorText: string): boolean {
   return MINUTE_RATE_LIMIT_RE.test(errorText);
 }
 
+// `7d` counts only as a standalone token. A bare substring match misread request
+// ids and hex runs (`req_7d9f`, `ab7d12`) as the weekly window; the boundary keeps
+// `7d window`, `limit=7d`, and `7d quota` while rejecting any letter/digit neighbour.
+// `_` is an identifier character, so `req_7d` and `req_7d_xyz` never count either.
+const WEEKLY_7D_TOKEN_RE = /(?<![a-z0-9_])7d(?![a-z0-9_])/;
+// A `7d` that is the value of an id-like key (`id=`, `request_id=`, `trace:`, `req-`,
+// `req.`) names an identifier, not a window, so the key and its value are blanked before the
+// token test. The value stops at whitespace or a pair separator (`;`, `,`, `&`), so a window
+// in the next pair (`request_id=x;limit=7d`) still counts. Only whole identifier keys match
+// (`\b`), so `valid=7d` or `period=7d` survive.
+const ID_KEY_VALUE_RE =
+  /\b(?:[a-z0-9]+_)*(?:id|uuid|req|request|trace|span)(?:_[a-z0-9]+)*[-.=:][^\s;,&]*/g;
+
 /**
  * A weekly reset event cannot release an unrelated Claude RPM or monthly-spend
  * cooldown. Require weekly provenance from the persisted upstream error: either
  * a named weekly window or Claude's native account-rate-limit quota wording.
  */
-// `7d` counts only as a standalone token. A bare substring match misread request
-// ids and hex runs (`req_7d9f`, `ab7d12`) as the weekly window; the boundary keeps
-// `7d window`, `limit=7d`, and `7d quota` while rejecting any letter/digit neighbour.
-const WEEKLY_7D_TOKEN_RE = /(?<![a-z0-9])7d(?![a-z0-9])/;
-
 export function isClaudeWeeklyQuota429Signal(errorText: string | null | undefined): boolean {
   if (!errorText) return false;
   const lower = errorText.toLowerCase();
@@ -370,7 +378,7 @@ export function isClaudeWeeklyQuota429Signal(errorText: string | null | undefine
     lower.includes("seven_day") ||
     lower.includes("seven day") ||
     lower.includes("7-day") ||
-    WEEKLY_7D_TOKEN_RE.test(lower) ||
+    WEEKLY_7D_TOKEN_RE.test(lower.replace(ID_KEY_VALUE_RE, " ")) ||
     (lower.includes("would exceed your account's rate limit") &&
       isExplicitClaudeQuota429Text(errorText))
   );

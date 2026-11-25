@@ -558,6 +558,18 @@ export async function startOptionalBootSubsystems(
     .map((subsystem) => subsystem.name);
 }
 
+/**
+ * Re-probe closure wired into `initConnectionRecoveryScheduler` at boot. Kept as a named
+ * export so the exact production wiring is testable (tests/unit/claude-reprobe-closure-wiring.test.ts).
+ * Bypasses the Claude 15-min success cache so the ~5-min scheduled probe reaches Anthropic.
+ */
+export async function reprobeConnectionForRecovery(connectionId: string): Promise<void> {
+  const { fetchAndPersistProviderLimits } = await import("@/lib/usage/providerLimits");
+  await fetchAndPersistProviderLimits(connectionId, "scheduled", {
+    bypassSuccessCache: true,
+  });
+}
+
 export async function registerNodejs(): Promise<void> {
   markServerStarting();
 
@@ -961,13 +973,7 @@ export async function registerNodejs(): Promise<void> {
       import("@/lib/quota/connectionRecovery")
         .then((m) =>
           m.initConnectionRecoveryScheduler({
-            reprobeConnection: async (connectionId: string) => {
-              const { fetchAndPersistProviderLimits } = await import("@/lib/usage/providerLimits");
-              // Bypass the Claude 15-min success cache so the ~5-min probe reaches Anthropic.
-              await fetchAndPersistProviderLimits(connectionId, "scheduled", {
-                bypassSuccessCache: true,
-              });
-            },
+            reprobeConnection: reprobeConnectionForRecovery,
           })
         )
         .catch((err: unknown) => {
