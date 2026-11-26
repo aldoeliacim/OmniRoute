@@ -22,11 +22,21 @@ Socket.prototype.connect = function () {
   throw new Error("synthetic fixture forbids sockets");
 };
 let upstreamCalls = 0;
+const dispatchOrder: string[] = [];
 let abortRequest: AbortController | undefined;
 globalThis.fetch = async (input, init) => {
   const url = String(input instanceof Request ? input.url : input);
   assert.equal(new URL(url).hostname, "api.openai.com", `unexpected upstream ${url}`);
   upstreamCalls++;
+  const outbound = JSON.parse(String(init?.body)) as { model?: string };
+  dispatchOrder.push(String(outbound.model));
+  if (
+    process.env.TEST_STREAM === "true" &&
+    upstreamCalls === 1 &&
+    ["503", "eof", "safety"].includes(process.env.TEST_POLICY ?? "")
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
   if (process.env.TEST_POLICY === "abort-during") {
     abortRequest?.abort();
     throw new DOMException("synthetic client abort", "AbortError");
@@ -125,13 +135,13 @@ test(
       provider: "devin-cli",
       authType: "apikey",
       apiKey: "synthetic",
-      isActive: true,
+      isActive: process.env.NATIVE_BASE_CONTROL !== "1",
     });
     const secondAccount = await providers.createProviderConnection({
       provider: "devin-cli",
       authType: "apikey",
       apiKey: "synthetic-second",
-      isActive: true,
+      isActive: process.env.NATIVE_BASE_CONTROL !== "1",
     });
     await providers.createProviderConnection({
       provider: "openai",
@@ -154,6 +164,38 @@ test(
     const pool = await prepareVirtualAutoComboInputs();
     abortRequest = new AbortController();
     if (process.env.TEST_POLICY === "abort-before") abortRequest.abort();
+    if (process.env.TEST_STREAM === "true" && process.env.TEST_POLICY === "safety") {
+      const pending = POST(
+        new Request("http://localhost/v1/responses", {
+          method: "POST",
+          signal: abortRequest.signal,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ model: "auto/coding", stream, input: "hello" }),
+        })
+      );
+      const response = await pending;
+      const text = await response.text();
+      const events = text.split("\n\n").flatMap((frame) =>
+        frame
+          .split("\n")
+          .filter((line) => line.startsWith("data: "))
+          .map((line) => JSON.parse(line.slice(6)))
+      );
+      console.log(
+        `SAFETY_STREAM_RECEIPT status=${response.status} dispatch=${JSON.stringify(dispatchOrder)} events=${JSON.stringify(events)}`
+      );
+      assert.deepEqual(dispatchOrder, ["gpt-4o-unaffordable"]);
+      assert.equal(upstreamCalls, 1);
+      assert.equal(devinAttempts, 0);
+      assert.equal(response.status, 200);
+      const failure = events.find((event) => event.type === "response.failed");
+      assert.equal(failure?.response?.status, "failed");
+      assert.equal(failure?.response?.error?.code, "content_policy_violation");
+      assert.equal(failure?.response?.error?.status_code, 403);
+      assert.ok(events.some((event) => event.type === "response.in_progress"));
+      assert.ok(!events.some((event) => event.type === "response.completed"));
+      return;
+    }
     const response = await POST(
       new Request("http://localhost/v1/responses", {
         method: "POST",
@@ -170,6 +212,33 @@ test(
       assert.equal(response.status, 499, text);
       assert.equal(upstreamCalls, process.env.TEST_POLICY === "abort-before" ? 0 : 1);
       assert.equal(devinAttempts, 0);
+      assert.doesNotMatch(text, /synthetic complete/);
+      return;
+    }
+    const events = text.split("\n\n").flatMap((frame) =>
+      frame
+        .split("\n")
+        .filter((line) => line.startsWith("data: "))
+        .map((line) => JSON.parse(line.slice(6)))
+    );
+    console.log(
+      `EVENT_RECEIPT dispatch=${JSON.stringify(dispatchOrder)} events=${JSON.stringify(events)}`
+    );
+    if (stream && (process.env.TEST_POLICY === "503" || process.env.TEST_POLICY === "eof")) {
+      assert.equal(response.status, 200, text);
+      assert.deepEqual(
+        dispatchOrder,
+        Array(process.env.TEST_POLICY === "eof" ? 3 : 2).fill("gpt-4o-unaffordable")
+      );
+      assert.equal(devinAttempts, 0);
+      assert.equal(events.filter((event) => event.type === "error").length, 1);
+      const failure = events.find((event) => event.type === "error");
+      const code = process.env.TEST_POLICY === "eof" ? "STREAM_EARLY_EOF" : "service_unavailable";
+      assert.equal(failure.code, code);
+      assert.equal(failure.error.code, code);
+      assert.equal(failure.status_code, process.env.TEST_POLICY === "eof" ? 502 : 503);
+      assert.ok(events.some((event) => event.type === "response.in_progress"));
+      assert.ok(!events.some((event) => event.type === "response.completed"));
       assert.doesNotMatch(text, /synthetic complete/);
       return;
     }
