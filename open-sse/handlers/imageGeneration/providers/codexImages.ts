@@ -13,7 +13,10 @@
 // chat model in the loop. They do not echo the model that served the image.
 
 import { randomUUID } from "crypto";
-import { getCodexClientVersion, getCodexUserAgent } from "../../../config/codexClient.ts";
+import {
+  getCodexBackendIdentityHeaders,
+  prepareCodexInferenceVersion,
+} from "../../../config/codexClient.ts";
 import { sanitizeErrorMessage } from "../../../utils/error.ts";
 import {
   isCodexChatGptModelAccessError,
@@ -193,13 +196,12 @@ export async function handleCodexImagesApi({
       }
     : upstreamBody;
 
+  await prepareCodexInferenceVersion(signal);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json",
     Authorization: `Bearer ${token}`,
-    Version: getCodexClientVersion(),
-    "User-Agent": getCodexUserAgent(),
-    originator: "codex_cli_rs",
+    ...getCodexBackendIdentityHeaders(),
   };
   if (typeof workspaceId === "string" && workspaceId) headers["chatgpt-account-id"] = workspaceId;
 

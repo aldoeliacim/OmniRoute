@@ -10,7 +10,10 @@
  * The usage sync stores the entry matching the connection's `workspaceId`.
  */
 import { fetchWithConnectionProxy } from "../connectionProxyFetch.ts";
-import { getCodexBackendIdentityHeaders } from "../../config/codexClient.ts";
+import {
+  getCodexBackendIdentityHeaders,
+  prepareCodexInferenceVersion,
+} from "../../config/codexClient.ts";
 
 export const CODEX_ACCOUNTS_CHECK_URL =
   "https://chatgpt.com/backend-api/accounts/check/v4-2023-04-27";
@@ -65,6 +68,7 @@ export async function fetchCodexWorkspaceInfo(
   workspaceId: string | null,
   options: { connectionId?: string; fetchImpl?: CodexWorkspaceFetch } = {}
 ): Promise<CodexWorkspaceInfo | null> {
+  await prepareCodexInferenceVersion();
   const fetchImpl: CodexWorkspaceFetch = options.fetchImpl ?? ((input, init) => fetch(input, init));
   const headers: Record<string, string> = {
     Authorization: `Bearer ${accessToken}`,

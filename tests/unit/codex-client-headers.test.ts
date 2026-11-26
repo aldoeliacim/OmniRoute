@@ -60,20 +60,26 @@ test("getCodexClientVersionFromHeaders: a CRLF/oversized User-Agent injection on
   );
 });
 
-test("CodexExecutor.buildHeaders forwards the caller's Codex client version from clientHeaders", () => {
+test("CodexExecutor.buildHeaders uses the gateway version rather than the caller version", () => {
   const executor = new CodexExecutor();
 
   const fromUserAgent = executor.buildHeaders({ accessToken: "codex-token" }, true, {
     "user-agent": "codex_cli_rs/0.160.2 (Mac OS 26.6.2; arm64)",
   });
-  assert.equal(fromUserAgent.Version, "0.160.2");
-  assert.equal(fromUserAgent["User-Agent"], "codex-cli/0.160.2 (Windows 10.0.26200; x64)");
+  assert.equal(fromUserAgent.Version, DEFAULT_CODEX_CLIENT_VERSION);
+  assert.equal(
+    fromUserAgent["User-Agent"],
+    `codex-cli/${DEFAULT_CODEX_CLIENT_VERSION} (Windows 10.0.26200; x64)`
+  );
 
   const fromVersionHeader = executor.buildHeaders({ accessToken: "codex-token" }, true, {
     version: "9.9.9",
   });
-  assert.equal(fromVersionHeader.Version, "9.9.9");
-  assert.equal(fromVersionHeader["User-Agent"], "codex-cli/9.9.9 (Windows 10.0.26200; x64)");
+  assert.equal(fromVersionHeader.Version, DEFAULT_CODEX_CLIENT_VERSION);
+  assert.equal(
+    fromVersionHeader["User-Agent"],
+    `codex-cli/${DEFAULT_CODEX_CLIENT_VERSION} (Windows 10.0.26200; x64)`
+  );
 });
 
 test("CodexExecutor.buildHeaders falls back to the default client version when clientHeaders is absent, empty, or unusable", () => {
@@ -108,7 +114,10 @@ test("CodexExecutor.buildHeaders rejects injection attempts in the caller's vers
   const injectedUserAgent = executor.buildHeaders({ accessToken: "codex-token" }, true, {
     "user-agent": "codex_cli_rs/1.0.0\r\nX-Evil: 1",
   });
-  assert.equal(injectedUserAgent.Version, "1.0.0");
+  assert.equal(injectedUserAgent.Version, DEFAULT_CODEX_CLIENT_VERSION);
   assert.equal(injectedUserAgent["User-Agent"].includes("\r\n"), false);
-  assert.equal(injectedUserAgent["User-Agent"], "codex-cli/1.0.0 (Windows 10.0.26200; x64)");
+  assert.equal(
+    injectedUserAgent["User-Agent"],
+    `codex-cli/${DEFAULT_CODEX_CLIENT_VERSION} (Windows 10.0.26200; x64)`
+  );
 });

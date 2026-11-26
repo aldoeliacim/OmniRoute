@@ -18,6 +18,7 @@ import {
   DEFAULT_CODEX_CLIENT_VERSION,
   getCodexClientVersion,
   getCodexAdvertisedVersionSource,
+  getCodexVersionObservation,
 } from "@omniroute/open-sse/config/codexClient.ts";
 import { updateCliVersionSchema } from "@/shared/validation/schemas";
 import { isValidationFailure, validateBody } from "@/shared/validation/helpers";
@@ -31,9 +32,8 @@ import { requireManagementAuth } from "@/lib/api/requireManagementAuth";
 // support question about this subsystem is "why isn't my override taking
 // effect", and the answer is almost always the precedence order.
 
-// Each kind's NON-caller-aware chain (auth / backend identity). The Codex
-// INFERENCE path additionally forwards the caller's own version ABOVE the env
-// layer — see resolveCodexAdvertisedVersion; the dashboard card carries that caveat.
+// Each kind's non-caller-aware identity chain. Explicit operator overrides are
+// intentional opt-outs from automatic version discovery.
 const RESOLVERS: Record<
   CliVersionKey,
   { resolve: () => string; source: () => CliVersionSource; pinned: string }
@@ -54,6 +54,17 @@ function buildView(): CliVersionStatus[] {
   const overrides = getCliVersionOverrides();
   return CLI_VERSION_KEYS.map((key) => {
     const resolver = RESOLVERS[key];
+    if (key === "codex") {
+      const { version, ...observation } = getCodexVersionObservation();
+      return {
+        key,
+        version: overrides[key] ?? null,
+        effective: version,
+        source: resolver.source(),
+        pinned: resolver.pinned,
+        observation,
+      };
+    }
     return {
       key,
       version: overrides[key] ?? null,

@@ -117,11 +117,8 @@ test("a non-ok response is reported too, not only a thrown error", async () => {
   assert.equal(warnings.length, 2);
 });
 
-/**
- * The pin is intentionally a floor: npm lagging behind it is a healthy state,
- * not a failed refresh, so it must neither warn nor flag the catalog as degraded.
- */
-test("a registry version older than the pinned floor is healthy: no warning, source pinned", async () => {
+/** A valid npm latest is authoritative even when below the bundled fallback. */
+test("a registry version older than the bundled fallback is healthy and reports registry", async () => {
   const warnings: string[] = [];
   test.mock.method(console, "warn", (...args: unknown[]) => {
     warnings.push(args.map(String).join(" "));
@@ -133,10 +130,10 @@ test("a registry version older than the pinned floor is healthy: no warning, sou
       fetches += 1;
       return registryResponse("0.1.0");
     }),
-    codexClient.DEFAULT_CODEX_CLIENT_VERSION
+    "0.1.0"
   );
   assert.deepEqual(warnings, []);
-  assert.equal(codexClient.getCodexClientVersionSource(), "pinned");
+  assert.equal(codexClient.getCodexClientVersionSource(), "registry");
 
   // Healthy outcome: wait out the long cache TTL, not the 5-minute failure retry.
   await codexClient.refreshCodexClientVersion(async () => {
@@ -146,7 +143,7 @@ test("a registry version older than the pinned floor is healthy: no warning, sou
   assert.equal(fetches, 1, "an older registry version must not be re-fetched on the retry window");
 });
 
-test("an older registry version keeps reporting the registry source once a newer one was applied", async () => {
+test("a registry rollback keeps reporting the registry source once a newer one was applied", async () => {
   const warnings: string[] = [];
   test.mock.method(console, "warn", (...args: unknown[]) => {
     warnings.push(args.map(String).join(" "));
@@ -162,7 +159,7 @@ test("an older registry version keeps reporting the registry source once a newer
   test.mock.method(Date, "now", () => realNow() + codexClient.CODEX_VERSION_CACHE_TTL_MS + 1);
   assert.equal(
     await codexClient.refreshCodexClientVersion(async () => registryResponse("0.1.0")),
-    newerVersion
+    "0.1.0"
   );
   assert.deepEqual(warnings, []);
   assert.equal(codexClient.getCodexClientVersionSource(), "registry");
@@ -178,5 +175,5 @@ test("a registry that recovers after a failure stops reporting the fallback sour
   const realNow = Date.now;
   test.mock.method(Date, "now", () => realNow() + 10 * 60 * 1000);
   await codexClient.refreshCodexClientVersion(async () => registryResponse("0.1.0"));
-  assert.equal(codexClient.getCodexClientVersionSource(), "pinned");
+  assert.equal(codexClient.getCodexClientVersionSource(), "registry");
 });

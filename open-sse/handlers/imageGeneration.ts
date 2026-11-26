@@ -21,7 +21,10 @@ import { applyAntigravityClientProfileHeaders } from "../services/antigravityCli
 import { getAntigravityEnvelopeUserAgent } from "../services/antigravityIdentity.ts";
 import { kieExecutor } from "../executors/kie.ts";
 import { mapImageSize } from "../translator/image/sizeMapper.ts";
-import { getCodexClientVersion, getCodexUserAgent } from "../config/codexClient.ts";
+import {
+  getCodexBackendIdentityHeaders,
+  prepareCodexInferenceVersion,
+} from "../config/codexClient.ts";
 import { isCodexFreePlan } from "../executors/codex/tools.ts";
 import { sleep } from "../utils/sleep.ts";
 import { clampPollIntervalMs, clampPollTimeoutMs } from "../utils/pollBounds.ts";
@@ -2679,13 +2682,12 @@ async function handleCodexImageGeneration({
         }
       : upstreamBody;
 
+  await prepareCodexInferenceVersion(signal);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "text/event-stream",
     Authorization: `Bearer ${token}`,
-    Version: getCodexClientVersion(),
-    "User-Agent": getCodexUserAgent(),
-    originator: "codex_cli_rs",
+    ...getCodexBackendIdentityHeaders(),
   };
   if (typeof workspaceId === "string" && workspaceId) {
     headers["chatgpt-account-id"] = workspaceId;

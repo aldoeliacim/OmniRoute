@@ -151,20 +151,20 @@ test("GitHub prereleases cannot advance the stable version", async () => {
   assert.equal(version, DEFAULT_CODEX_CLIENT_VERSION);
 });
 
-test("older releases never downgrade a previously discovered version", async () => {
+test("a newly observed stable release can roll back a previously discovered version", async () => {
   const originalNow = Date.now;
   let now = 1000000000;
   Date.now = () => now;
   try {
     await resolveCodexClientVersion(releaseFetch("rust-v99.0.2"));
     now += CODEX_VERSION_CACHE_TTL_MS + 1;
-    assert.equal(await resolveCodexClientVersion(releaseFetch("rust-v99.0.1")), "99.0.2");
+    assert.equal(await resolveCodexClientVersion(releaseFetch("rust-v99.0.1")), "99.0.1");
   } finally {
     Date.now = originalNow;
   }
 });
 
-test("a fresh npm cache does not postpone an expired release lookup", async () => {
+test("a fresh npm cache does not postpone an expired release lookup, but remains authoritative", async () => {
   const originalNow = Date.now;
   const originalFetch = globalThis.fetch;
   let now = 1_000_000_000;
@@ -184,7 +184,10 @@ test("a fresh npm cache does not postpone an expired release lookup", async () =
       };
       assert.equal(getCodexClientVersion(), "99.0.1");
       await new Promise((resolve) => setImmediate(resolve));
-      assert.equal(calls, 1);
+      assert.equal(calls, 0);
+      assert.equal(getCodexClientVersion(), "99.0.1");
+      now += CODEX_VERSION_CACHE_TTL_MS + 1;
+      await resolveCodexClientVersion(releaseFetch("rust-v99.0.2"));
       assert.equal(getCodexClientVersion(), "99.0.2");
     });
   } finally {

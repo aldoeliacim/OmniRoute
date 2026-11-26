@@ -113,7 +113,7 @@ test("offline refresh preserves last-known-good; failures are retried after a bo
   assert.equal(codexClient.getCodexClientVersion(), "0.165.1");
 });
 
-test("malformed metadata, prereleases, HTTP errors and downgrades cannot replace a known-good version", async () => {
+test("malformed metadata, prereleases and HTTP errors cannot replace a known-good version", async () => {
   let now = 1_000;
   test.mock.method(Date, "now", () => now);
   await codexClient.refreshCodexClientVersion(async () => registryResponse());
@@ -123,7 +123,6 @@ test("malformed metadata, prereleases, HTTP errors and downgrades cannot replace
     registryResponse("0.170.0-beta.1"),
     registryResponse("0.01.0"),
     registryResponse("9.9.9\r\nInjected: evil"),
-    registryResponse("0.9.0"),
     new Response("bad json"),
     new Response(null, { status: 503 }),
   ];

@@ -16,7 +16,10 @@ import {
 import { isCodexLimitReached } from "../codexQuotaSignals.ts";
 import { fetchWithConnectionProxy } from "../connectionProxyFetch.ts";
 import { throttleQuotaFetch } from "../quotaFetchThrottle.ts";
-import { getCodexBackendIdentityHeaders } from "../../config/codexClient.ts";
+import {
+  getCodexBackendIdentityHeaders,
+  prepareCodexInferenceVersion,
+} from "../../config/codexClient.ts";
 import { getFieldValue } from "./scalars.ts";
 
 // Codex (OpenAI) API config
@@ -51,6 +54,7 @@ export async function getCodexUsage(
   connectionId?: string
 ) {
   try {
+    await prepareCodexInferenceVersion();
     // Use persisted workspace ID from OAuth - NO FALLBACK
     const accountId =
       typeof providerSpecificData.workspaceId === "string"

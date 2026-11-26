@@ -25,6 +25,7 @@ const runtime = await import("../../../src/lib/config/runtimeSettings.ts");
 const route = await import("../../../src/app/api/settings/cli-versions/route.ts");
 const cliVersions = await import("../../../open-sse/config/cliVersions.ts");
 const claude = await import("../../../src/shared/constants/claudeCodeClient.ts");
+const codex = await import("../../../open-sse/config/codexClient.ts");
 
 const ROUTE_URL = "http://localhost/api/settings/cli-versions";
 
@@ -71,6 +72,28 @@ test("GET reports one row per kind with effective, source and pinned", async () 
   assert.equal(row.effective, claude.CLAUDE_CODE_CLIENT_VERSION);
   assert.equal(row.source, "default");
   assert.equal(row.pinned, claude.CLAUDE_CODE_CLIENT_VERSION);
+});
+
+test("GET exposes the observed codex source, freshness and disagreement", async () => {
+  codex.clearCodexClientVersionCache();
+  codex.resetCodexClientVersionCacheForTests();
+  try {
+    await codex.resolveCodexClientVersion(async () =>
+      Response.json({ tag_name: "rust-v900.0.0", prerelease: false, draft: false })
+    );
+    await codex.refreshCodexClientVersion(async () =>
+      Response.json({ name: "@openai/codex", version: "0.172.0" })
+    );
+    const res = await route.GET(await makeManagementSessionRequest(ROUTE_URL));
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { items: Array<Record<string, unknown>> };
+    const row = body.items.find((item) => item.key === "codex");
+    assert.equal(row?.effective, "0.172.0");
+    assert.deepEqual(row?.observation, { source: "registry", stale: false, disagreement: true });
+  } finally {
+    codex.clearCodexClientVersionCache();
+    codex.resetCodexClientVersionCacheForTests();
+  }
 });
 
 test("a settings write hot-reloads the store and GET reports source=settings", async () => {
