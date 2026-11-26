@@ -33,6 +33,7 @@ import {
   CODEX_CLI_RS_ORIGINATOR,
   getCodexUserAgent,
   normalizeCodexSessionId,
+  prepareCodexInferenceVersion,
   resolveCodexAdvertisedVersion,
 } from "../config/codexClient.ts";
 import type { KeyHealth } from "../services/apiKeyRotator.ts";
@@ -905,6 +906,8 @@ export class CodexExecutor extends BaseExecutor {
       }
       return this.appServer.execute(nextInput);
     }
+
+    await prepareCodexInferenceVersion(input.signal);
 
     if (!isCodexResponsesWebSocketRequired(nextInput.model, nextInput.credentials)) {
       const replay = await recoverCodexReasoningReplayRejection(

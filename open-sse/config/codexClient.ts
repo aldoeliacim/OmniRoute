@@ -254,7 +254,7 @@ async function readCodexVersionMetadata(response: Response, signal: AbortSignal)
   }
 }
 
-/** Refresh only during model discovery. Inference reads the validated cache synchronously. */
+/** Refresh the validated registry version, sharing one request across callers. */
 export function refreshCodexClientVersion(fetchImpl: CodexClientVersionFetch): Promise<string> {
   const override =
     getCliVersionOverride("codex") ||
@@ -305,7 +305,7 @@ export function refreshCodexClientVersion(fetchImpl: CodexClientVersionFetch): P
           reportCodexVersionFallback("registry metadata did not match the expected shape");
         }
       } else {
-        await response.body?.cancel();
+        void response.body?.cancel().catch(() => {}); // Best-effort cleanup must not delay inference.
         reportCodexVersionFallback(`registry responded with HTTP ${response.status}`);
       }
     } catch (error) {
@@ -319,6 +319,40 @@ export function refreshCodexClientVersion(fetchImpl: CodexClientVersionFetch): P
     if (codexVersionRefresh === current) codexVersionRefresh = null;
   });
   return current;
+}
+
+export async function prepareCodexInferenceVersion(signal?: AbortSignal | null): Promise<void> {
+  signal?.throwIfAborted();
+  const warm = cachedCodexVersion !== null || versionCache !== null || codexVersionRefreshAt > 0;
+  const refresh = refreshCodexClientVersion(async (url, options) => {
+    const { safeOutboundFetch } = await import("@/shared/network/safeOutboundFetch");
+    return safeOutboundFetch(url, options);
+  });
+  if (warm) {
+    void refresh;
+    return;
+  }
+  // The refresh is shared: a cancelled caller must not cancel other waiters. Bound
+  // its own wait independently, including uncooperative transport/body implementations.
+  const deadline = AbortSignal.timeout(5_000);
+  const waitSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  let onAbort: (() => void) | undefined;
+  try {
+    await Promise.race([
+      refresh,
+      new Promise<void>((resolve, reject) => {
+        onAbort = () => {
+          if (signal?.aborted) reject(signal.reason);
+          else resolve();
+        };
+        if (waitSignal.aborted) onAbort();
+        else waitSignal.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (onAbort) waitSignal.removeEventListener("abort", onAbort);
+  }
+  signal?.throwIfAborted();
 }
 
 export function resetCodexClientVersionCacheForTests(): void {
