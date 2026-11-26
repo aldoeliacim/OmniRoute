@@ -178,13 +178,11 @@ test("Codex precedence: env wins over the default when no override is set", asyn
   });
 });
 
-test("Codex inference: the caller's own version beats CODEX_CLIENT_VERSION", async () => {
-  // Deliberate, and pinned here so nobody "fixes" it: a stale pin must not lock
-  // an operator out of a model their own CLI already supports.
+test("Codex inference: explicit env version beats caller version", async () => {
   await withEnv({ CODEX_CLIENT_VERSION: "0.153.0" }, () => {
     resetOverrides();
     assert.equal(codex.getCodexClientVersionFromHeaders(CALLER_HEADERS), "0.154.0");
-    assert.equal(codex.resolveCodexAdvertisedVersion(CALLER_HEADERS), "0.154.0");
+    assert.equal(codex.resolveCodexAdvertisedVersion(CALLER_HEADERS), "0.153.0");
   });
 });
 
@@ -197,10 +195,10 @@ test("Codex inference: the dashboard override outranks the caller's forwarded ve
   });
 });
 
-test("Codex inference: a safe `version` header is forwarded verbatim", async () => {
+test("Codex inference: a caller `version` header does not override the operator", async () => {
   await withEnv({ CODEX_CLIENT_VERSION: "0.153.0" }, () => {
     resetOverrides();
-    assert.equal(codex.resolveCodexAdvertisedVersion({ version: "0.155.0" }), "0.155.0");
+    assert.equal(codex.resolveCodexAdvertisedVersion({ version: "0.155.0" }), "0.153.0");
   });
 });
 
@@ -300,9 +298,8 @@ test("Codex precedence: a discovered release newer than the pin reports `discove
       codex.seedCodexClientVersionCache(discovered);
       assert.equal(codex.getCodexClientVersion(), discovered);
       assert.equal(codex.getCodexAdvertisedVersionSource(), "discovered");
-      // The inference face still forwards the caller's own version first...
-      assert.equal(codex.resolveCodexAdvertisedVersion(CALLER_HEADERS), "0.154.0");
-      // ...and falls to the discovered version when the caller sends none.
+      // Inference and discovery share the version, regardless of caller version.
+      assert.equal(codex.resolveCodexAdvertisedVersion(CALLER_HEADERS), discovered);
       assert.equal(codex.resolveCodexAdvertisedVersion({}), discovered);
       setCliVersionOverrides({ codex: "0.156.0" });
       assert.equal(codex.getCodexClientVersion(), "0.156.0");

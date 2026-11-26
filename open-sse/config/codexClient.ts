@@ -120,11 +120,12 @@ function compareDottedTriple(left: string, right: string): number {
   return 0;
 }
 
-function pickCodexVersionAtLeastPin(candidate: string | null): string {
-  if (candidate && compareDottedTriple(candidate, DEFAULT_CODEX_CLIENT_VERSION) > 0) {
-    return candidate;
-  }
-  return DEFAULT_CODEX_CLIENT_VERSION;
+function pickCodexVersionAtLeastPin(...candidates: Array<string | null | undefined>): string {
+  return candidates.reduce<string>(
+    (newest, candidate) =>
+      candidate && compareDottedTriple(candidate, newest) > 0 ? candidate : newest,
+    DEFAULT_CODEX_CLIENT_VERSION
+  );
 }
 
 async function fetchCodexReleaseTag(fetchImpl: FetchLike): Promise<string | null> {
@@ -137,9 +138,18 @@ async function fetchCodexReleaseTag(fetchImpl: FetchLike): Promise<string | null
         "User-Agent": "OmniRoute-CodexVersion/1.0",
       },
       signal: controller.signal,
+      redirect: "error",
     });
-    if (!response.ok) return null;
-    const payload = (await response.json()) as { tag_name?: unknown };
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    const payload = (await readCodexVersionMetadata(response, controller.signal)) as {
+      tag_name?: unknown;
+      prerelease?: unknown;
+      draft?: unknown;
+    };
+    if (payload?.prerelease === true || payload?.draft === true) return null;
     return parseCodexReleaseTag(payload?.tag_name);
   } catch {
     return null;
@@ -151,7 +161,7 @@ async function fetchCodexReleaseTag(fetchImpl: FetchLike): Promise<string | null
 /**
  * Refresh the advertised Codex CLI version from the latest GitHub release.
  * A fetched dotted triple newer than the pin replaces it; any failure, a
- * malformed tag, or an older release keeps the pin. Cached for six hours.
+ * malformed tag, or an older release keeps the last known version (or pin). Cached for six hours.
  */
 export function resolveCodexClientVersion(fetchImpl: FetchLike = fetch): Promise<string> {
   const now = Date.now();
@@ -162,7 +172,7 @@ export function resolveCodexClientVersion(fetchImpl: FetchLike = fetch): Promise
 
   versionInFlight = (async () => {
     const fetched = await fetchCodexReleaseTag(fetchImpl);
-    const version = pickCodexVersionAtLeastPin(fetched ?? versionCache?.version ?? null);
+    const version = pickCodexVersionAtLeastPin(fetched, versionCache?.version);
     if (fetched) {
       versionCache = { fetchedAt: Date.now(), version };
       versionLookupFailedAt = 0;
@@ -199,23 +209,20 @@ export function getCodexClientVersion(): string {
     getCliVersionOverride("codex") ||
     getSafeEnvValue(CODEX_VERSION_OVERRIDE_ENV, SAFE_HEADER_TOKEN_PATTERN);
   if (override) return override;
-  // Discovery may cache a registry version, but never below the release pin.
-  if (
-    cachedCodexVersion &&
-    compareDottedTriple(cachedCodexVersion, DEFAULT_CODEX_CLIENT_VERSION) >= 0
-  ) {
-    return cachedCodexVersion;
-  }
+  const now = Date.now();
+  // Refresh expired caches too: long-lived inference traffic may never invoke
+  // model discovery again. Return the last known version while refreshing.
   if (
     canStartBackgroundRefresh() &&
     !process.env.NODE_TEST_CONTEXT &&
-    !versionCache &&
+    (!versionCache || now - versionCache.fetchedAt >= CODEX_VERSION_CACHE_TTL_MS) &&
     !versionInFlight &&
-    Date.now() - versionLookupFailedAt >= CODEX_VERSION_RETRY_AFTER_FAILURE_MS
+    !codexVersionRefresh &&
+    now - versionLookupFailedAt >= CODEX_VERSION_RETRY_AFTER_FAILURE_MS
   ) {
     void resolveCodexClientVersion();
   }
-  return getCachedCodexClientVersion();
+  return pickCodexVersionAtLeastPin(cachedCodexVersion, versionCache?.version);
 }
 
 /** Bound registry body reads as well as the connection; a stalled body must not block discovery. */
@@ -328,33 +335,21 @@ export function resetCodexClientVersionCacheForTests(): void {
  * dashboard override -> `CODEX_CLIENT_VERSION` env -> a discovered registry /
  * release version newer than the pin ("discovered") -> the captured default.
  * Side-effect free: unlike getCodexClientVersion() it never starts a refresh.
- * Note this is the NON-caller-aware chain; see resolveCodexAdvertisedVersion for
- * the inference path, which additionally forwards the caller's own version.
  */
 export function getCodexAdvertisedVersionSource(): CliVersionSource {
   if (getCliVersionOverride("codex")) return "settings";
   if (getSafeEnvValue(CODEX_VERSION_OVERRIDE_ENV, SAFE_HEADER_TOKEN_PATTERN)) return "env";
-  const discovered =
-    cachedCodexVersion && compareDottedTriple(cachedCodexVersion, DEFAULT_CODEX_CLIENT_VERSION) >= 0
-      ? cachedCodexVersion
-      : getCachedCodexClientVersion();
+  const discovered = pickCodexVersionAtLeastPin(cachedCodexVersion, versionCache?.version);
   return discovered !== DEFAULT_CODEX_CLIENT_VERSION ? "discovered" : "default";
 }
 
 /**
- * Extract the Codex client version the CALLER actually reported, so OmniRoute
- * forwards it upstream instead of substituting a pinned default. The official
- * CLI sends it in User-Agent, e.g.
+ * Extract the version a caller reported for diagnostics. Inference uses the
+ * gateway version rather than this value. The official CLI sends it in
+ * User-Agent, e.g.
  *   codex_cli_rs/0.154.0 (Mac OS 26.6.2; arm64) ...
  *   codex_exec/0.154.0 (Mac OS 26.6.2; arm64) xterm-256color (codex_exec; 0.154.0)
- * Some clients also send a `version` header.
- *
- * Why this matters: the ChatGPT backend gates newer models on the client
- * version ("The 'gpt-6-astra' model requires a newer version of Codex").
- * A pinned default silently rots every time the user upgrades their CLI.
- *
- * Returns null when the caller sent nothing usable, so callers can fall back
- * to getCodexClientVersion().
+ * Some clients also send a `version` header. Returns null when none is usable.
  */
 const CODEX_CLIENT_VERSION_IN_UA_PATTERN = /(?:codex[-_][A-Za-z0-9_]*|codex-cli)\/(\d+\.\d+\.\d+)/i;
 
@@ -393,28 +388,19 @@ export function getCodexClientVersionFromHeaders(
 /**
  * The version to advertise on the chatgpt.com/backend-api inference face.
  *
- * Precedence, highest first:
- *   1. the dashboard override (`settings.cliVersionOverrides.codex`), which is an
- *      explicit operator choice and therefore outranks the caller;
- *   2. the version the CALLER reported (see getCodexClientVersionFromHeaders);
- *   3. `CODEX_CLIENT_VERSION` env;
- *   4. a discovered registry/release version newer than the pin;
- *   5. the captured default.
- *
- * Layer 2 exists because the ChatGPT backend gates newer models on the client
- * version, so forwarding what the caller actually runs keeps a stale pin from
- * locking operators out of a model their own CLI supports. Step 1 was added
- * later so an operator can force one advertised version regardless of what the
- * caller sends.
+ * The version advertised for inference matches discovery: an explicit dashboard
+ * override, then CODEX_CLIENT_VERSION, then the latest known stable release,
+ * and finally the built-in fallback. An explicit operator pin can therefore
+ * intentionally be older than the latest release. Caller-reported versions do
+ * not override the gateway's choice.
  */
 export function resolveCodexAdvertisedVersion(
   clientHeaders?: Record<string, string> | null
 ): string {
-  return (
-    getCliVersionOverride("codex") ||
-    getCodexClientVersionFromHeaders(clientHeaders) ||
-    getCodexClientVersion()
-  );
+  // Caller versions describe the caller, not the version selected for the gateway.
+  // Explicit operator overrides remain authoritative for intentional compatibility pins.
+  void clientHeaders;
+  return getCodexClientVersion();
 }
 
 export function getCodexUserAgent(versionOverride?: string | null): string {

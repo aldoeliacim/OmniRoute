@@ -1,0 +1,1 @@
+Codex inference now uses the same refreshed stable client version as discovery rather than an older caller version. Explicit dashboard and environment version pins still take precedence; remove them for automatic updates. Version refresh failures retain the last known version, or the bundled fallback when none has been retrieved.

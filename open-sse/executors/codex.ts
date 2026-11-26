@@ -1244,11 +1244,7 @@ export class CodexExecutor extends BaseExecutor {
       health
     );
 
-    // Forward the CALLER's own Codex client version upstream instead of a pinned
-    // default. The ChatGPT backend gates newer models on the reported client
-    // version (e.g. "The 'gpt-6-astra' model requires a newer version of Codex"),
-    // so a hardcoded value silently rots whenever the user upgrades their CLI.
-    // Falls back to the configured/default version when the caller sends none.
+    // Advertise the same version as model discovery; caller metadata otherwise stays intact.
     const clientVersion = resolveCodexAdvertisedVersion(clientHeaders);
     headers.Version = clientVersion;
     setUserAgentHeader(headers, getCodexUserAgent(clientVersion));
