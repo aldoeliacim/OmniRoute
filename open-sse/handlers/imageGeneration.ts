@@ -21,10 +21,8 @@ import { applyAntigravityClientProfileHeaders } from "../services/antigravityCli
 import { getAntigravityEnvelopeUserAgent } from "../services/antigravityIdentity.ts";
 import { kieExecutor } from "../executors/kie.ts";
 import { mapImageSize } from "../translator/image/sizeMapper.ts";
-import {
-  getCodexBackendIdentityHeaders,
-  prepareCodexInferenceVersion,
-} from "../config/codexClient.ts";
+import { getCodexBackendIdentityHeaders } from "../config/codexClient.ts";
+import { prepareCodexInferenceVersion } from "../config/codexClientServer.ts";
 import { isCodexFreePlan } from "../executors/codex/tools.ts";
 import { sleep } from "../utils/sleep.ts";
 import { clampPollIntervalMs, clampPollTimeoutMs } from "../utils/pollBounds.ts";

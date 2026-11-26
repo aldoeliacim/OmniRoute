@@ -33,9 +33,9 @@ import {
   CODEX_CLI_RS_ORIGINATOR,
   getCodexUserAgent,
   normalizeCodexSessionId,
-  prepareCodexInferenceVersion,
   resolveCodexAdvertisedVersion,
 } from "../config/codexClient.ts";
+import { prepareCodexInferenceVersion } from "../config/codexClientServer.ts";
 import type { KeyHealth } from "../services/apiKeyRotator.ts";
 import {
   applyCodexClientIdentityHeaders,

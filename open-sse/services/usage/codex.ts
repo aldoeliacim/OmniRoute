@@ -16,10 +16,8 @@ import {
 import { isCodexLimitReached } from "../codexQuotaSignals.ts";
 import { fetchWithConnectionProxy } from "../connectionProxyFetch.ts";
 import { throttleQuotaFetch } from "../quotaFetchThrottle.ts";
-import {
-  getCodexBackendIdentityHeaders,
-  prepareCodexInferenceVersion,
-} from "../../config/codexClient.ts";
+import { getCodexBackendIdentityHeaders } from "../../config/codexClient.ts";
+import { prepareCodexInferenceVersion } from "../../config/codexClientServer.ts";
 import { getFieldValue } from "./scalars.ts";
 
 // Codex (OpenAI) API config

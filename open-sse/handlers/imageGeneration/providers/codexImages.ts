@@ -13,10 +13,8 @@
 // chat model in the loop. They do not echo the model that served the image.
 
 import { randomUUID } from "crypto";
-import {
-  getCodexBackendIdentityHeaders,
-  prepareCodexInferenceVersion,
-} from "../../../config/codexClient.ts";
+import { getCodexBackendIdentityHeaders } from "../../../config/codexClient.ts";
+import { prepareCodexInferenceVersion } from "../../../config/codexClientServer.ts";
 import { sanitizeErrorMessage } from "../../../utils/error.ts";
 import {
   isCodexChatGptModelAccessError,

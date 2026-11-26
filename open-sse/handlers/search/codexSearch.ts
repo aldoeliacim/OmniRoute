@@ -1,7 +1,5 @@
-import {
-  getCodexBackendIdentityHeaders,
-  prepareCodexInferenceVersion,
-} from "../../config/codexClient.ts";
+import { getCodexBackendIdentityHeaders } from "../../config/codexClient.ts";
+import { prepareCodexInferenceVersion } from "../../config/codexClientServer.ts";
 import type { SearchProviderConfig } from "../../config/searchRegistry.ts";
 import type { SearchResult } from "../search.ts";
 import { checkFallbackError, lockModel } from "../../services/accountFallback.ts";

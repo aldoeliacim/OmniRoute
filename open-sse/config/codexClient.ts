@@ -448,16 +448,16 @@ export function refreshCodexClientVersion(fetchImpl: CodexClientVersionFetch): P
   return current;
 }
 
-export async function prepareCodexInferenceVersion(signal?: AbortSignal | null): Promise<void> {
+export async function prepareCodexInferenceVersion(
+  fetchImpl: CodexClientVersionFetch,
+  signal?: AbortSignal | null
+): Promise<void> {
   signal?.throwIfAborted();
   const observation = getCodexVersionObservation();
   const registryFresh =
     cachedCodexVersion !== null && Date.now() - registryObservedAt < CODEX_VERSION_CACHE_TTL_MS;
   const retryDeferred = !codexVersionRefresh && Date.now() < codexVersionRefreshAt;
-  const refresh = refreshCodexClientVersion(async (url, options) => {
-    const { safeOutboundFetch } = await import("@/shared/network/safeOutboundFetch");
-    return safeOutboundFetch(url, options);
-  });
+  const refresh = refreshCodexClientVersion(fetchImpl);
   if (observation.source === "override" || registryFresh || retryDeferred) {
     void refresh;
     return;

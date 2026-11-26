@@ -6,8 +6,8 @@ import {
   clearCodexClientVersionCache,
   resetCodexClientVersionCacheForTests,
   getCodexVersionObservation,
-  prepareCodexInferenceVersion,
 } from "../../open-sse/config/codexClient.ts";
+import { prepareCodexInferenceVersion } from "../../open-sse/config/codexClientServer.ts";
 const reset = () => {
   clearCodexClientVersionCache();
   resetCodexClientVersionCacheForTests();

@@ -29,10 +29,8 @@ import {
 import { registerMonitorFetcher } from "./quotaMonitor.ts";
 import { throttleQuotaFetch } from "./quotaFetchThrottle.ts";
 import { fetchWithConnectionProxy } from "./connectionProxyFetch.ts";
-import {
-  getCodexBackendIdentityHeaders,
-  prepareCodexInferenceVersion,
-} from "../config/codexClient.ts";
+import { getCodexBackendIdentityHeaders } from "../config/codexClient.ts";
+import { prepareCodexInferenceVersion } from "../config/codexClientServer.ts";
 import {
   parseCodexUsageResponse,
   CODEX_WINDOW_SESSION,

@@ -56,7 +56,7 @@ import {
   LeaseContextError,
 } from "@/sse/services/leaseContext";
 import { applyResponsesWsUpstreamHeaders } from "@omniroute/open-sse/handlers/chatCore/upstreamExecuteHeaders.ts";
-import { prepareCodexInferenceVersion } from "@omniroute/open-sse/config/codexClient.ts";
+import { prepareCodexInferenceVersion } from "@omniroute/open-sse/config/codexClientServer.ts";
 
 const CODEX_RESPONSES_WS_URL = "wss://chatgpt.com/backend-api/codex/responses";
 const executor = new CodexExecutor();
