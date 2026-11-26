@@ -29,7 +29,10 @@ import {
 import { registerMonitorFetcher } from "./quotaMonitor.ts";
 import { throttleQuotaFetch } from "./quotaFetchThrottle.ts";
 import { fetchWithConnectionProxy } from "./connectionProxyFetch.ts";
-import { getCodexBackendIdentityHeaders } from "../config/codexClient.ts";
+import {
+  getCodexBackendIdentityHeaders,
+  prepareCodexInferenceVersion,
+} from "../config/codexClient.ts";
 import {
   parseCodexUsageResponse,
   CODEX_WINDOW_SESSION,
@@ -237,6 +240,8 @@ export async function fetchCodexQuota(
   }
 
   try {
+    await prepareCodexInferenceVersion();
+    if (!isCurrent()) return null;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${meta.accessToken}`,
       "Content-Type": "application/json",
