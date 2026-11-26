@@ -40,6 +40,7 @@ import {
   isFreeVariantModel,
 } from "../services/openrouterFreeWindow.ts";
 import { gateOutboundRequest } from "../services/wafRateLimit.ts";
+import { inspectCodexSafetyResponse } from "../utils/codexSafetyInspection.ts";
 import { readErrorBodyText } from "../utils/error.ts";
 import { ClaudeUsageLimitGuard } from "./claudeUsageLimit.ts";
 import {
@@ -1042,10 +1043,11 @@ export class BaseExecutor {
           }
 
           const timeoutSignal = timeoutController?.signal ?? null;
+          const requestSignal = requestOptions.signal ?? signal;
           const combinedSignal =
-            signal && timeoutSignal
-              ? mergeAbortSignals(signal, timeoutSignal)
-              : signal || timeoutSignal;
+            requestSignal && timeoutSignal
+              ? mergeAbortSignals(requestSignal, timeoutSignal)
+              : requestSignal || timeoutSignal;
           const optionsWithSignal = combinedSignal
             ? { ...requestOptions, signal: combinedSignal }
             : requestOptions;
@@ -1627,7 +1629,45 @@ export class BaseExecutor {
           await gateOutboundRequest(`agentrouter:${url}`);
         }
 
-        let response = await fetchWithStartTimeout(url, fetchOptions);
+        const codexAttempt = this.provider === "codex" ? new AbortController() : null;
+        const attemptSignal = codexAttempt
+          ? signal
+            ? mergeAbortSignals(signal, codexAttempt.signal)
+            : codexAttempt.signal
+          : signal;
+        let response = await fetchWithStartTimeout(url, { ...fetchOptions, signal: attemptSignal });
+        if (this.provider === "codex" && response.status === 403) {
+          let inspection;
+          try {
+            inspection = await inspectCodexSafetyResponse(response, {
+              signal: signal ?? undefined,
+            });
+          } catch (error) {
+            codexAttempt?.abort(error);
+            throw error;
+          }
+          if (inspection.kind === "indeterminate") {
+            codexAttempt?.abort(new Error("Codex error inspection incomplete"));
+            return {
+              response: inspection.response,
+              url,
+              headers: finalHeaders,
+              transformedBody: serializedBody,
+              model: (serializedBody as Record<string, unknown> | null)?.model,
+            };
+          }
+          if (inspection.kind === "safety") {
+            return {
+              response: inspection.response,
+              upstreamHttpSelection: selectHttpResponse(inspection.response),
+              url,
+              headers: finalHeaders,
+              transformedBody: serializedBody,
+              model: (serializedBody as Record<string, unknown> | null)?.model,
+            };
+          }
+          response = inspection.response;
+        }
 
         if (openrouterFreeWindowAccountKey) {
           correctFromRateLimitHeaders(openrouterFreeWindowAccountKey, response.headers);

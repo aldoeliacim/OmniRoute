@@ -63,6 +63,7 @@ import type { CompressionExclusions } from "@omniroute/open-sse/services/compres
 import { resolveComboConfig } from "@omniroute/open-sse/services/comboConfig.ts";
 import { injectHandoffIntoBody } from "@omniroute/open-sse/services/contextHandoff.ts";
 import { runWithTransientBackendRetry } from "@omniroute/open-sse/services/transientBackendRetry.ts";
+import { isCodexInspectionIndeterminate } from "@omniroute/open-sse/utils/codexSafetyInspection.ts";
 import { isMarkedLocalProcessPressureResponse } from "@omniroute/open-sse/utils/localPressureResponse.ts";
 import {
   HTTP_STATUS,
@@ -1402,6 +1403,7 @@ async function handleChatImplementation(
     if (
       !response.ok &&
       [502, 503].includes(response.status) &&
+      !isCodexInspectionIndeterminate(response) &&
       !isMarkedLocalProcessPressureResponse(response) &&
       typeof (settings as any)?.globalFallbackModel === "string" &&
       (settings as any).globalFallbackModel.trim()
@@ -2592,6 +2594,9 @@ async function handleSingleModelChat(
       }
       // Custom JSON API node: the business call may already have taken effect. Surface
       // its failure as-is — no account cooldown, no replay on this or another connection.
+      if (isCodexInspectionIndeterminate(result.response)) {
+        return withSelectedConnectionHeader(result.response, credentials.connectionId);
+      }
       if (isNoReplayResponse(result.response)) {
         return withSelectedConnectionHeader(result.response, credentials.connectionId);
       }

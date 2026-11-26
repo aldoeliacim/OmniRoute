@@ -463,7 +463,8 @@ export function classifyProviderError(
 
   if (
     (statusCode === 400 || statusCode === 403) &&
-    isProviderSafetyRefusalBody(statusCode, responseBody)
+    (isProviderSafetyRefusalBody(statusCode, upstreamErrorBody) ||
+      isProviderSafetyRefusalBody(statusCode, responseBody))
   ) {
     return PROVIDER_ERROR_TYPES.PROVIDER_SAFETY_REFUSAL;
   }

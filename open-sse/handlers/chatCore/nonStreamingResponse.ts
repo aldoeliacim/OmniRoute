@@ -1,3 +1,4 @@
+import { isCodexInspectionIndeterminate } from "../../utils/codexSafetyInspection.ts";
 import type { HttpAttemptSelection } from "../../utils/providerHttpAttempts.ts";
 /**
  * Non-streaming response path, lifted out of handleChatCore.
@@ -407,6 +408,30 @@ export async function runNonStreamingResponse(deps: NonStreamingDeps) {
     upstreamHttpSelection = legResult.upstreamHttpSelection ?? null;
     if (legResult.kind === "error") {
       const err = legResult.result;
+      if (err && isCodexInspectionIndeterminate(err.response)) {
+        trackPendingRequest(
+          model,
+          provider,
+          pendingConnId,
+          false,
+          undefined,
+          pendingScope.owner ?? pendingRequestId
+        );
+        return {
+          response: err,
+          carry: {
+            translatedBody,
+            currentModel,
+            finalBody,
+            providerResponse,
+            providerHeaders,
+            effectiveServiceTier,
+            claudePromptCacheLogMeta,
+            reasoningReplayHistory,
+            pipelineRecovered,
+          },
+        };
+      }
       const errMessage =
         err?.rawMessage ||
         (err?.originalError instanceof Error ? err.originalError.message : err?.error) ||

@@ -21,6 +21,7 @@ import type {
   ProviderExecutionOutcome,
   ProviderExecutionPolicy,
 } from "./providerExecutionPipeline.ts";
+import { isCodexInspectionIndeterminate } from "../../utils/codexSafetyInspection.ts";
 import { bufferedResponsesFailure } from "./bufferedResponsesFailure.ts";
 import { translateNonStreamingClientResponse } from "./nonStreamingClientTranslate.ts";
 import { parseNonStreamingResponseBody, isJsonRecord } from "./nonStreamingResponseParse.ts";
@@ -449,14 +450,19 @@ export async function runNonStreamingProviderLeg(
       upstreamHttpSelection = outcome.upstreamHttpSelection ?? null;
       if (outcome.kind === "error") {
         if (
-          outcome.result.status === 409 &&
-          outcome.result.errorCode === "LEASE_CONNECTION_MISMATCH"
+          isCodexInspectionIndeterminate(outcome.result.response) ||
+          (outcome.result.status === 409 &&
+            outcome.result.errorCode === "LEASE_CONNECTION_MISMATCH")
         ) {
           const receipt = buildReceipt(input, {
-            httpStatus: 409,
-            errorType: "lease_error",
+            httpStatus: outcome.result.status,
+            errorType: isCodexInspectionIndeterminate(outcome.result.response)
+              ? null
+              : "lease_error",
             usage: null,
-            termination: "connection_mismatch",
+            termination: isCodexInspectionIndeterminate(outcome.result.response)
+              ? "provider_error"
+              : "connection_mismatch",
             latencyMs: Date.now() - startMs,
             startedAt,
             endedAt: new Date().toISOString(),

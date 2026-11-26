@@ -1,3 +1,4 @@
+import { isCodexInspectionIndeterminate } from "../../utils/codexSafetyInspection.ts";
 import { errorResponse } from "../../utils/error.ts";
 import { isNoReplayResponse } from "../../utils/noReplayResponse.ts";
 import { COMBO_HEDGE_CANCELLED_REASON } from "./comboAbortReasons.ts";
@@ -41,7 +42,7 @@ export async function runComboWithNoReplayLatch(
           }
         : target
     );
-    if (!isNoReplayResponse(result)) return result;
+    if (!isNoReplayResponse(result) && !isCodexInspectionIndeterminate(result)) return result;
     if (!latched) {
       latched = result.ok ? result.clone() : result;
       terminalController.abort(new Error(COMBO_HEDGE_CANCELLED_REASON));

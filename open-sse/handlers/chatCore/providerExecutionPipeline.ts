@@ -30,7 +30,9 @@ import {
 } from "../../services/modelFamilyFallback.ts";
 import { COOLDOWN_MS } from "../../config/errorConfig.ts";
 import { normalizeHeaders } from "../../utils/headers.ts";
-import { shouldSkipCredentialRefresh } from "./skipCredentialRefresh.ts";
+import { isCodexInspectionIndeterminate } from "../../utils/codexSafetyInspection.ts";
+import { extractJsonErrorFields } from "../../utils/tencentEnvelope.ts";
+import { inspectCredentialRefresh } from "./skipCredentialRefresh.ts";
 import {
   bindCodexResponseCallbacks,
   runWithCodexResponseFence,
@@ -279,9 +281,13 @@ interface UpstreamErrorFields {
 }
 
 function readUpstreamErrorFields(body: unknown): UpstreamErrorFields {
-  const err = (body as { error?: Record<string, unknown> } | null)?.error;
+  const fields = extractJsonErrorFields(body);
   const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
-  return { message: text(err?.message), code: text(err?.code), type: text(err?.type) };
+  return {
+    message: text(fields.message),
+    code: text(fields.errorCode),
+    type: text(fields.errorType),
+  };
 }
 
 async function toOutcome(
@@ -430,14 +436,18 @@ export async function runProviderExecutionPipeline(
     }
   };
 
-  const tryAuthenticationRefresh = async (response: Response): Promise<boolean> => {
+  const tryAuthenticationRefresh = async (attempt: ChatCoreExecutorResult): Promise<boolean> => {
+    let response = attempt.response;
     if (
       authRefreshed ||
       (response.status !== 401 && response.status !== 403) ||
-      typeof connection.refreshCredentials !== "function" ||
-      (await shouldSkipCredentialRefresh(target.provider, response))
+      typeof connection.refreshCredentials !== "function"
     )
       return false;
+    const inspection = await inspectCredentialRefresh(target.provider, response);
+    response = inspection.response;
+    attempt.response = response;
+    if (inspection.decision !== "refresh") return false;
     if (isPassiveCodex(target.provider)) recordRejectedToken(connection.getCredentials());
     const refreshed = await runWithCodexResponseFence(response, () =>
       connection.refreshCredentials!(connection.getCredentials())
@@ -463,13 +473,27 @@ export async function runProviderExecutionPipeline(
     if (before) return before;
 
     const attempt = await sendProviderAttempt(wire.currentModel, attempts === 0);
+    if (isCodexInspectionIndeterminate(attempt.response)) {
+      return {
+        kind: "error",
+        result: {
+          success: false,
+          status: attempt.response.status,
+          response: attempt.response,
+          error: "Upstream error could not be inspected",
+        },
+        providerUsage: null,
+        model: wire.currentModel,
+        connectionId: currentConnectionId(connection),
+      };
+    }
     lastAttempt = attempt;
     const state = bindCodexResponseCallbacks(attempt.response, baseState);
     if (!isCodexResponseCurrent(attempt.response)) {
       // A passive replica may reread a newer token for the same owner. The
       // refresh adapter validates that adoption; the stale response still
       // cannot run rate-limit, health or other mutation callbacks.
-      if (isPassiveCodex(target.provider) && (await tryAuthenticationRefresh(attempt.response))) {
+      if (isPassiveCodex(target.provider) && (await tryAuthenticationRefresh(attempt))) {
         continue;
       }
       return toOutcome(
@@ -600,7 +624,21 @@ export async function runProviderExecutionPipeline(
       }
     }
 
-    if (await tryAuthenticationRefresh(attempt.response)) continue;
+    if (await tryAuthenticationRefresh(attempt)) continue;
+    if (isCodexInspectionIndeterminate(attempt.response)) {
+      return {
+        kind: "error",
+        result: {
+          success: false,
+          status: attempt.response.status,
+          response: attempt.response,
+          error: "Upstream error could not be inspected",
+        },
+        providerUsage: null,
+        model: wire.currentModel,
+        connectionId: currentConnectionId(connection),
+      };
+    }
 
     {
       let signatureMessage = attempt.response.statusText || "upstream error";

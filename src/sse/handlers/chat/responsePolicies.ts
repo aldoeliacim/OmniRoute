@@ -10,6 +10,7 @@
  *
  * Extracted so the frozen chat.ts / chatHelpers.ts do not grow (file-size gate).
  */
+import { inheritCodexInspectionIndeterminate } from "@omniroute/open-sse/utils/codexSafetyInspection.ts";
 import { inheritEmptyTurnPolicy } from "@omniroute/open-sse/utils/emptyTurnPolicy.ts";
 import {
   inheritNoReplayResponse,
@@ -24,7 +25,10 @@ export { inheritProviderProbeResponse, isNoReplayResponse };
 export function inheritResponsePolicies(source: Response, target: Response): Response {
   return inheritNoReplayResponse(
     source,
-    inheritEmptyTurnPolicy(source, inheritProviderProbeResponse(source, target))
+    inheritCodexInspectionIndeterminate(
+      source,
+      inheritEmptyTurnPolicy(source, inheritProviderProbeResponse(source, target))
+    )
   );
 }
 

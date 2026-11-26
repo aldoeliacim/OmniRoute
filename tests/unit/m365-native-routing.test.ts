@@ -18,7 +18,7 @@ const { getModelInfoCore, isKnownCatalogModelId } =
 const { invalidateDbCache } = await import("../../src/lib/db/readCache.ts");
 const { runProviderExecutionPipeline } =
   await import("../../open-sse/handlers/chatCore/providerExecutionPipeline.ts");
-const { shouldSkipCredentialRefresh } =
+const { shouldSkipCredentialRefresh, inspectCredentialRefresh } =
   await import("../../open-sse/handlers/chatCore/skipCredentialRefresh.ts");
 async function selected(connectionId: string, requestedModel: string) {
   return (await auth.getProviderCredentials(
@@ -197,10 +197,12 @@ for (const [code, scope] of [
     const policy = fallback.checkFallbackError(403, body(code), 0, model, provider);
     assert.equal(policy.ruleScope, scope);
     assert.notEqual(policy.permanent, true);
-    assert.equal(
-      await shouldSkipCredentialRefresh("codex", new Response(body(code), { status: 403 })),
-      false
+    const codex = await inspectCredentialRefresh(
+      "codex",
+      new Response(body(code), { status: 403 })
     );
+    assert.equal(codex.decision, "refresh");
+    assert.equal(await codex.response.text(), body(code));
     assert.equal(
       await shouldSkipCredentialRefresh(provider, new Response(body(code), { status: 401 })),
       false

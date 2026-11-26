@@ -1,4 +1,4 @@
-import { isProviderSafetyStopsEnabled } from "./providerSafety.ts";
+import { isRegisteredFeatureFlagEnabled } from "./registeredFeatureFlag.ts";
 
 // Tencent / CodeBuddy wrap errors as {Response.Error}, {data.Response.Error},
 // or {code, msg}. Detect and unwrap; other shapes pass through as empty fields.
@@ -61,14 +61,15 @@ export function unwrapTencentEnvelope(json: unknown): TencentEnvelopeFields {
  */
 export function extractJsonErrorFields(
   json: unknown,
-  envelopeMessage?: string | null
+  envelopeMessage?: string | null,
+  includeNestedResponse = isRegisteredFeatureFlagEnabled("PROVIDER_SAFETY_STOPS_TERMINAL")
 ): { message: unknown; errorCode: unknown; errorType: unknown } {
   const record = asRecord(json) ?? {};
   const tencent = unwrapTencentEnvelope(record);
   const rootError = asRecord(record.error);
   // PROVIDER_SAFETY_STOPS_TERMINAL (#17049): also read a Responses failure's response.error.
   const errorObj =
-    (rootError && Object.keys(rootError).length > 0) || !isProviderSafetyStopsEnabled()
+    (rootError && Object.keys(rootError).length > 0) || !includeNestedResponse
       ? rootError
       : asRecord(asRecord(record.response)?.error);
   return {

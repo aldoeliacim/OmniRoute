@@ -8,6 +8,7 @@ import type {
  * through deps.
  */
 import { markEmptyTurnExecution, inheritEmptyTurnPolicy } from "../../utils/emptyTurnPolicy.ts";
+import { isCodexInspectionIndeterminate } from "../../utils/codexSafetyInspection.ts";
 import { noteUpstreamDispatch } from "../../utils/proxyFetch.ts";
 
 import type { BaseExecutor } from "../../executors/base.ts";
@@ -456,6 +457,10 @@ export async function executeProviderRequest(
               }
             );
             const res = normalizeExecutorResult(rawExecutorResult);
+            if (isCodexInspectionIndeterminate(res.response)) {
+              releaseAccountSemaphore();
+              return { ...res, _executionCredentials: execCreds };
+            }
             if (configuredAccountConcurrency === -1 && accountSemaphoreKey) {
               recordAdaptiveConnectionResponse(accountSemaphoreKey, res.response.status);
             }
@@ -750,7 +755,7 @@ export async function executeProviderRequest(
         }
       })();
 
-      if (stream) {
+      if (stream || isCodexInspectionIndeterminate(rawResult.response)) {
         return rawResult;
       }
 

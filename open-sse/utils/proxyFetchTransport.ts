@@ -151,8 +151,12 @@ async function sendRelay(
   for (let attempt = 0; attempt < max; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), RELAY_FETCH_TIMEOUT_MS);
-    const onAbort = () => controller.abort();
-    options.signal?.addEventListener("abort", onAbort, { once: true });
+    // The fetch resolves at headers, but its body continues to use this signal.
+    // Keep caller cancellation connected through body consumption without a
+    // manually retained listener that would need a separate body owner.
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, controller.signal])
+      : controller.signal;
     try {
       return await withPayloadTraffic(
         rawUndici(deps),
@@ -163,7 +167,7 @@ async function sendRelay(
         headers: request.headers,
         duplex: "half",
         dispatcher: attempt === 0 ? RELAY_POOL_AGENT : RELAY_RETRY_AGENT,
-        signal: controller.signal,
+        signal,
       });
     } catch (error) {
       validateRelayRetry(error, controller.signal, options.signal, request.url, attempt, max);
@@ -172,7 +176,6 @@ async function sendRelay(
       await new Promise((resolve) => setTimeout(resolve, RETRY_BACKOFF_MS));
     } finally {
       clearTimeout(timer);
-      options.signal?.removeEventListener("abort", onAbort);
     }
   }
   throw lastError;

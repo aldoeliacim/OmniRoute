@@ -1,4 +1,5 @@
 import { isRegisteredFeatureFlagEnabled } from "./registeredFeatureFlag.ts";
+import { extractJsonErrorFields } from "./tencentEnvelope.ts";
 
 /**
  * Default-off feature flag (#17049): keep explicit provider safety stops as terminal,
@@ -87,11 +88,7 @@ function parseErrorBody(body: unknown): Record<string, unknown> | null {
     }
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
-  const error = record.error;
-  return error && typeof error === "object" && !Array.isArray(error)
-    ? (error as Record<string, unknown>)
-    : record;
+  return value as Record<string, unknown>;
 }
 
 /**
@@ -102,12 +99,13 @@ function parseErrorBody(body: unknown): Record<string, unknown> | null {
 export function isProviderSafetyRefusalBody(status: number, body: unknown): boolean {
   const error = parseErrorBody(body);
   if (!error) return false;
+  const fields = extractJsonErrorFields(error, null, true);
   return (
     matchProviderSafetyStop({
       status,
-      code: error.code,
-      type: error.type,
-      message: error.message,
+      code: fields.errorCode,
+      type: fields.errorType,
+      message: fields.message,
     }) !== null
   );
 }

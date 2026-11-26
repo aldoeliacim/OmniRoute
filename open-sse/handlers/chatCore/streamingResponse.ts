@@ -17,6 +17,7 @@ import {
   isClaudeCodeSemanticPassthroughRequest,
 } from "./passthroughHelpers.ts";
 import { recoverAnthropicThinkingSignature } from "../chatCore/thinkingSignatureRecovery.ts";
+import { isCodexInspectionIndeterminate } from "../../utils/codexSafetyInspection.ts";
 import { runProviderExecutionPipeline } from "../chatCore/providerExecutionPipeline.ts";
 import { admitQuotaShareRotation } from "../chatCore/quotaSharePreHook.ts";
 import { markCodexScopeRateLimited } from "../chatCore/codexFailover.ts";
@@ -42,7 +43,7 @@ import * as tokens from "../../services/tokenRefresh.ts";
 
 import { runWithCapture } from "../../utils/providerRequestLogging.ts";
 
-import { shouldSkipCredentialRefresh } from "../chatCore/skipCredentialRefresh.ts";
+import { inspectCredentialRefresh } from "../chatCore/skipCredentialRefresh.ts";
 
 import {
   REASONING_BUFFER_MIN_TRIGGER,
@@ -355,6 +356,25 @@ async function runStreamingResponseInner(deps: StreamingDeps) {
     currentModel = pipelineOutcome.model;
     upstreamDiagnostic = pipelineOutcome.upstreamDiagnostic;
     upstreamHttpSelection = pipelineOutcome.upstreamHttpSelection ?? null;
+    if (
+      pipelineOutcome.kind === "error" &&
+      isCodexInspectionIndeterminate(pipelineOutcome.result.response)
+    ) {
+      return {
+        response: pipelineOutcome.result,
+        carry: {
+          upstreamHttpSelection,
+          translatedBody,
+          currentModel,
+          effectiveServiceTier,
+          finalBody,
+          pipelineRecovered,
+          providerHeaders,
+          providerResponse: pipelineOutcome.result.response,
+          providerUrl,
+        },
+      };
+    }
     if (pipelineOutcome.kind === "error") {
       providerResponse = pipelineOutcome.result.response;
       const lastRequest = providerRequestCapture.latest();
@@ -690,15 +710,40 @@ async function runStreamingResponseInner(deps: StreamingDeps) {
   // not consume a rotating refresh token nor persist an "expired"
   // deactivation on refresh failure (#9817). The 401/403 then flows into
   // the normal providerFailure classification (record-only in probe mode).
+  let refreshDecision: "refresh" | "skip" | "indeterminate" = "skip";
   if (
     (providerResponse.status === HTTP_STATUS.UNAUTHORIZED ||
       providerResponse.status === HTTP_STATUS.FORBIDDEN) &&
-    !hadStreamOptions && // Skip refresh if failure may be from stream_options removal, not auth
-    // Codex recovery already ran through the owner-checked pipeline. Never bypass it here.
+    !hadStreamOptions &&
     !(pipelineRecovered && provider === "codex") &&
-    !(await shouldIsolateProbeFailures()) &&
-    !(await shouldSkipCredentialRefresh(provider, providerResponse))
+    !(await shouldIsolateProbeFailures())
   ) {
+    const inspected = await inspectCredentialRefresh(provider, providerResponse);
+    providerResponse = inspected.response;
+    refreshDecision = inspected.decision;
+  }
+  if (refreshDecision === "indeterminate") {
+    return {
+      response: {
+        success: false,
+        status: providerResponse.status,
+        response: providerResponse,
+        error: "Upstream error could not be inspected",
+      },
+      carry: {
+        upstreamHttpSelection,
+        translatedBody,
+        currentModel,
+        effectiveServiceTier,
+        finalBody,
+        pipelineRecovered,
+        providerHeaders,
+        providerResponse,
+        providerUrl,
+      },
+    };
+  }
+  if (refreshDecision === "refresh") {
     if (isPassiveCodex(provider)) recordRejectedToken(credentials);
     // Fix A: wrap refreshCredentials in runWithOnPersist so the persist callback
     // executes INSIDE the per-connection mutex held by getAccessToken. This makes

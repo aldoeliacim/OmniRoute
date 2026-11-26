@@ -1,3 +1,7 @@
+import {
+  inspectCodexSafetyResponse,
+  isCodexInspectionIndeterminate,
+} from "../../utils/codexSafetyInspection.ts";
 import { readResponseTextWithinCap } from "../../utils/responseBodyCap.ts";
 import { isNoAuthProviderKey } from "@/shared/utils/noAuthProviders";
 import { isOpencodeFreeTierRefusalForProvider } from "../../executors/opencodeGeoBlock.ts";
@@ -8,6 +12,30 @@ import {
   isAnthropicOAuthProvider,
   isAnthropicRequestNotAllowed,
 } from "../../services/errorClassifier.ts";
+
+export async function inspectCredentialRefresh(
+  provider: string | null | undefined,
+  response: Response,
+  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+): Promise<{ response: Response; decision: "refresh" | "skip" | "indeterminate" }> {
+  if (provider?.toLowerCase() === "codex" && response.status === 403) {
+    if (isCodexInspectionIndeterminate(response)) return { response, decision: "indeterminate" };
+    const result = await inspectCodexSafetyResponse(response, options);
+    return {
+      response: result.response,
+      decision:
+        result.kind === "ordinary"
+          ? "refresh"
+          : result.kind === "safety"
+            ? "skip"
+            : "indeterminate",
+    };
+  }
+  return {
+    response,
+    decision: (await shouldSkipCredentialRefresh(provider, response)) ? "skip" : "refresh",
+  };
+}
 
 /**
  * True when a 401/403 from `provider` cannot be cured by refreshing credentials.
@@ -27,9 +55,13 @@ export async function shouldSkipCredentialRefresh(
   provider: string | null | undefined,
   response: Response
 ): Promise<boolean> {
+  // A boolean cannot return the reconstructed body. Do not tee an untrusted
+  // Codex 403: the unread original branch would retain an unbounded body.
+  // Production callers use inspectCredentialRefresh to retain ordinary recovery.
+  if (provider?.toLowerCase() === "codex" && response.status === 403) return true;
   if (isNoAuthProviderKey(provider)) return true;
   if (!provider) return false;
-  const bodyText = await readResponseTextWithinCap(response.clone()).catch(() => null); // an unreadable or over-cap body cannot carry a safety code; keep the refresh
+  const bodyText = await readResponseTextWithinCap(response.clone()).catch(() => null);
   if (bodyText !== null && isProviderSafetyRefusalBody(response.status, bodyText)) return true;
   if (provider.toLowerCase() === "muse-code" && isMusePolicyRefusal(response.status, bodyText))
     return true;
