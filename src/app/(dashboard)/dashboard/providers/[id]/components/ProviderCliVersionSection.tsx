@@ -59,11 +59,11 @@ const KIND_COPY: Partial<Record<string, KindCopy>> = {
     hint:
       "OpenAI gates newer models on the Codex client version it sees, for example the " +
       "error: The 'gpt-6-astra' model requires a newer version of Codex.",
-    caveatKey: "cliVersionCaveatCodex",
+    caveatKey: "cliVersionCaveatCodexGateway",
     caveat:
-      "Inference caveat: a version your own caller reports still beats the " +
-      "CODEX_CLIENT_VERSION env var, but this override beats both, because it is " +
-      "explicit operator intent.",
+      "Inference caveat: the dashboard override takes precedence over CODEX_CLIENT_VERSION, " +
+      "then the latest observed stable version. Caller-reported versions do not override the " +
+      "gateway; if discovery fails, the last known or built-in version may be stale.",
   },
 };
 

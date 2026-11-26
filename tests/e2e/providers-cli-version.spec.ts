@@ -93,7 +93,7 @@ test.describe("Advertised CLI client version card", () => {
     await expect(page.getByText(/2\.1\.260\.1e2/)).toBeVisible();
   });
 
-  test("renders on the Codex provider page with the caller-forwarding caveat", async ({ page }) => {
+  test("renders on the Codex provider page with gateway version precedence", async ({ page }) => {
     await stubProviderApis(page);
     await stubCliVersions(page, [CODEX_ROW]);
 
@@ -103,7 +103,9 @@ test.describe("Advertised CLI client version card", () => {
     const versionHint = page.getByText(/OpenAI gates newer models on the Codex client version/);
     await expect(versionHint).toBeVisible();
     await expect(versionHint).toContainText("gpt-6-astra");
-    await expect(page.getByText(/Inference caveat/)).toBeVisible();
+    await expect(page.getByText(/Inference caveat/)).toContainText(
+      "Caller-reported versions do not override the gateway"
+    );
   });
 
   test("is absent from an unrelated provider page", async ({ page }) => {

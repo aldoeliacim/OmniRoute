@@ -412,12 +412,15 @@ export function refreshCodexClientVersion(fetchImpl: CodexClientVersionFetch): P
 
 export async function prepareCodexInferenceVersion(signal?: AbortSignal | null): Promise<void> {
   signal?.throwIfAborted();
-  const warm = cachedCodexVersion !== null || versionCache !== null || codexVersionRefreshAt > 0;
+  const observation = getCodexVersionObservation();
+  const registryFresh =
+    cachedCodexVersion !== null && Date.now() - registryObservedAt < CODEX_VERSION_CACHE_TTL_MS;
+  const retryDeferred = !codexVersionRefresh && Date.now() < codexVersionRefreshAt;
   const refresh = refreshCodexClientVersion(async (url, options) => {
     const { safeOutboundFetch } = await import("@/shared/network/safeOutboundFetch");
     return safeOutboundFetch(url, options);
   });
-  if (warm) {
+  if (observation.source === "override" || registryFresh || retryDeferred) {
     void refresh;
     return;
   }
