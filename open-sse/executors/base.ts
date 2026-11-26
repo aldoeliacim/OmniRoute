@@ -553,6 +553,13 @@ export class BaseExecutor {
     return { headers, effectiveKey };
   }
 
+  /** Provider hook after operator extra headers have been merged. */
+  finalizeUpstreamHeaders(
+    _headers: Record<string, string>,
+    _extra?: Record<string, string> | null,
+    _credentials?: ProviderCredentials
+  ): void {}
+
   buildHeaders(
     credentials: ProviderCredentials,
     stream = true,
@@ -1556,6 +1563,7 @@ export class BaseExecutor {
         }
 
         mergeUpstreamExtraHeaders(finalHeaders, upstreamExtraHeaders);
+        this.finalizeUpstreamHeaders(finalHeaders, upstreamExtraHeaders, requestCredentials);
         if (this.provider === "cline" || this.provider === "clinepass") {
           applyClineProtocolHeaders(finalHeaders, {
             taskId: headers["X-Task-ID"],

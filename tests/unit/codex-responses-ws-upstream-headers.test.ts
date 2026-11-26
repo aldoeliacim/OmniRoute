@@ -90,6 +90,7 @@ test("per-model upstreamHeaders override the global Codex client version on the 
   const { headers } = await prepare("codex/gpt-5.5");
 
   assert.equal(header(headers, "version"), "0.159.2");
+  assert.match(header(headers, "user-agent") || "", /^codex-cli\/0\.159\.2 /);
   assert.equal(header(headers, "x-model-scoped"), "on");
   // Exactly one Version header reaches the wire (no case-variant duplicate).
   assert.equal(Object.keys(headers).filter((k) => k.toLowerCase() === "version").length, 1);

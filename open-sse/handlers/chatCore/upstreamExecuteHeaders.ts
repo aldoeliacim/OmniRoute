@@ -11,7 +11,10 @@
 
 import { getModelUpstreamExtraHeaders } from "@/lib/db/models";
 import { resolveModelAlias } from "../../services/modelDeprecation.ts";
-import { CPA_FORCE_FAST_MODE_HEADER, shouldRequestClaudeFastMode } from "@/lib/providers/claudeFastMode";
+import {
+  CPA_FORCE_FAST_MODE_HEADER,
+  shouldRequestClaudeFastMode,
+} from "@/lib/providers/claudeFastMode";
 import { isForbiddenCustomHeaderName } from "@/shared/constants/upstreamHeaders";
 import { mergeUpstreamExtraHeaders } from "../../executors/base/headers.ts";
 import { resolveConnectionUpstreamOverrides } from "./connectionUpstreamOverrides.ts";
@@ -69,9 +72,7 @@ export function buildUpstreamHeadersForExecute(opts: {
       const keyLower = key.trim().toLowerCase();
       if (!keyLower) continue;
       if (isForbiddenCustomHeaderName(key)) continue;
-      const existingKey = Object.keys(upstreamHeaders).find(
-        (k) => k.toLowerCase() === keyLower
-      );
+      const existingKey = Object.keys(upstreamHeaders).find((k) => k.toLowerCase() === keyLower);
       if (!existingKey) {
         upstreamHeaders[key] = value;
       }
@@ -106,24 +107,24 @@ export function applyResponsesWsUpstreamHeaders(
     provider: string;
     model: string;
     providerSpecificData?: { customUserAgent?: unknown; customHeaders?: unknown } | null;
+    onExtra?: (extra: Record<string, string>) => void;
   }
 ): Record<string, string> {
   const { connectionCustomUserAgent, connectionCustomHeaders } = resolveConnectionUpstreamOverrides(
     opts.providerSpecificData
   );
-  mergeUpstreamExtraHeaders(
-    executorHeaders,
-    buildUpstreamHeadersForExecute({
-      modelToCall: opts.model,
-      effectiveModel: opts.model,
-      provider: opts.provider,
-      model: opts.model,
-      resolvedModel: resolveModelAlias(opts.model, opts.provider),
-      sourceFormat: FORMATS.OPENAI_RESPONSES,
-      connectionCustomUserAgent,
-      connectionCustomHeaders,
-      settings: undefined,
-    })
-  );
+  const extra = buildUpstreamHeadersForExecute({
+    modelToCall: opts.model,
+    effectiveModel: opts.model,
+    provider: opts.provider,
+    model: opts.model,
+    resolvedModel: resolveModelAlias(opts.model, opts.provider),
+    sourceFormat: FORMATS.OPENAI_RESPONSES,
+    connectionCustomUserAgent,
+    connectionCustomHeaders,
+    settings: undefined,
+  });
+  mergeUpstreamExtraHeaders(executorHeaders, extra);
+  opts.onExtra?.(extra);
   return executorHeaders;
 }

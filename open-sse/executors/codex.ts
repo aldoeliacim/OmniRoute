@@ -994,6 +994,7 @@ export class CodexExecutor extends BaseExecutor {
       )
     );
     mergeUpstreamExtraHeaders(headers, nextInput.upstreamExtraHeaders);
+    this.finalizeUpstreamHeaders(headers, nextInput.upstreamExtraHeaders, nextInput.credentials);
 
     const transformedBody = (await this.transformRequest(
       nextInput.model,
@@ -1230,6 +1231,28 @@ export class CodexExecutor extends BaseExecutor {
    * Always request event-stream from upstream, even when client requested stream=false.
    * Includes chatgpt-account-id header for strict workspace binding.
    */
+  finalizeUpstreamHeaders(
+    headers: Record<string, string>,
+    extra?: Record<string, string> | null,
+    credentials?: ProviderCredentials
+  ): void {
+    const hasVersionOverride = Object.keys(extra ?? {}).some(
+      (key) => key.toLowerCase() === "version"
+    );
+    const hasUserAgentOverride = Object.keys(extra ?? {}).some(
+      (key) => key.toLowerCase() === "user-agent"
+    );
+    const customUserAgent = credentials?.providerSpecificData?.customUserAgent;
+    if (
+      !hasVersionOverride ||
+      hasUserAgentOverride ||
+      (typeof customUserAgent === "string" && customUserAgent.trim())
+    )
+      return;
+    const version = Object.entries(headers).find(([key]) => key.toLowerCase() === "version")?.[1];
+    if (version) setUserAgentHeader(headers, getCodexUserAgent(version));
+  }
+
   buildHeaders(
     credentials: ProviderCredentials,
     stream = true,
