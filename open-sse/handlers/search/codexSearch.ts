@@ -1,4 +1,7 @@
-import { getCodexBackendIdentityHeaders } from "../../config/codexClient.ts";
+import {
+  getCodexBackendIdentityHeaders,
+  prepareCodexInferenceVersion,
+} from "../../config/codexClient.ts";
 import type { SearchProviderConfig } from "../../config/searchRegistry.ts";
 import type { SearchResult } from "../search.ts";
 import { checkFallbackError, lockModel } from "../../services/accountFallback.ts";
@@ -472,6 +475,7 @@ export async function executeCodexSearch(
       upstreamStatusCode
     );
   try {
+    await prepareCodexInferenceVersion(controller.signal);
     const request = buildCodexSearchRequest(config, params);
     url = request.url;
     const response = await fetchWithSearchProxy(proxy, () =>

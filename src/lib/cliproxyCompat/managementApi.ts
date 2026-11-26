@@ -24,7 +24,10 @@ import { clearConnectionCooldowns } from "@/lib/resilience/cooldownManager";
 import { refreshAndUpdateCredentials } from "@/lib/usage/providerLimits";
 import type { ProviderConnectionLike } from "@/lib/usage/providerLimits/credentialRefresh";
 import { getClaudeCodeVersion } from "@omniroute/open-sse/executors/claudeIdentity.ts";
-import { getCodexBackendIdentityHeaders } from "@omniroute/open-sse/config/codexClient.ts";
+import {
+  getCodexBackendIdentityHeaders,
+  prepareCodexInferenceVersion,
+} from "@omniroute/open-sse/config/codexClient.ts";
 import { invalidateCodexQuotaCache } from "@omniroute/open-sse/services/codexQuotaFetcher.ts";
 import { fetchWithConnectionProxy } from "@omniroute/open-sse/services/connectionProxyFetch.ts";
 import { sanitizeErrorMessage } from "@omniroute/open-sse/utils/error.ts";
@@ -319,6 +322,7 @@ async function sendUpstream(
   }
   let response: Response | null;
   try {
+    if (rule.provider === "codex") await prepareCodexInferenceVersion();
     response = await fetchWithConnectionProxy(connection.id, rule.url, {
       method: rule.method,
       headers: buildUpstreamHeaders(rule.provider, callerHeaders, connection),

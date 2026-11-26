@@ -56,6 +56,7 @@ import {
   LeaseContextError,
 } from "@/sse/services/leaseContext";
 import { applyResponsesWsUpstreamHeaders } from "@omniroute/open-sse/handlers/chatCore/upstreamExecuteHeaders.ts";
+import { prepareCodexInferenceVersion } from "@omniroute/open-sse/config/codexClient.ts";
 
 const CODEX_RESPONSES_WS_URL = "wss://chatgpt.com/backend-api/codex/responses";
 const executor = new CodexExecutor();
@@ -663,7 +664,7 @@ async function resolveCodexProxy(
   }
 }
 
-async function prepare(body: JsonRecord) {
+async function prepare(body: JsonRecord, signal: AbortSignal) {
   // Resolve the fingerprint profile before anything below can acquire a WS
   // lease: a fail-loud throw here must not strand the account semaphore.
   const browser = newestChromeProfile();
@@ -770,6 +771,7 @@ async function prepare(body: JsonRecord) {
   let headers: Record<string, string>;
   let proxy: string | undefined;
   try {
+    await prepareCodexInferenceVersion(signal);
     // The HTTP/SSE path merges per-model upstreamHeaders and connection custom headers after the
     // executor's own headers; without the same merge here a per-model `Version` override that
     // unlocks a model over HTTP never reaches the WS upgrade (ChatGPT answers model_not_found).
@@ -839,7 +841,7 @@ export async function POST(request: Request) {
     return authenticate(body, { checkOrigin: true });
   }
   if (action === "prepare") {
-    return prepare(body);
+    return prepare(body, request.signal);
   }
   if (action === "release") {
     return NextResponse.json({

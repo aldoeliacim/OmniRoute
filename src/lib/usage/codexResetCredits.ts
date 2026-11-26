@@ -15,7 +15,10 @@ import {
 import { releaseCodexCooldownAfterResetCredit } from "@/lib/usage/resetCreditCooldownRelease";
 import { invalidateCodexQuotaCache } from "@omniroute/open-sse/services/codexQuotaFetcher.ts";
 import { opaqueTokenFingerprint } from "@omniroute/open-sse/utils/opaqueTokenFingerprint.ts";
-import { getCodexBackendIdentityHeaders } from "@omniroute/open-sse/config/codexClient.ts";
+import {
+  getCodexBackendIdentityHeaders,
+  prepareCodexInferenceVersion,
+} from "@omniroute/open-sse/config/codexClient.ts";
 import { runWithProxyContext } from "@omniroute/open-sse/utils/proxyFetch.ts";
 import { sanitizeErrorMessage } from "@omniroute/open-sse/utils/error.ts";
 
@@ -402,6 +405,7 @@ async function postConsumeResetCredit(
   idempotencyKey: string,
   creditId: string
 ): Promise<Response> {
+  await prepareCodexInferenceVersion();
   const headers = buildCodexResetCreditHeaders(connection);
   const proxyInfo = await resolveProxyForConnection(connection.id);
   return runWithProxyContext(proxyInfo?.proxy ?? null, () =>
@@ -415,6 +419,7 @@ async function postConsumeResetCredit(
 }
 
 async function fetchResetCredits(connection: CodexConnectionLike): Promise<Response> {
+  await prepareCodexInferenceVersion();
   const headers = buildCodexResetCreditHeaders(connection);
   const proxyInfo = await resolveProxyForConnection(connection.id);
   return runWithProxyContext(proxyInfo?.proxy ?? null, () =>
