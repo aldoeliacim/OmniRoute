@@ -17,7 +17,7 @@ const CODEX_RELEASE_URL = "https://api.github.com/repos/openai/codex/releases/la
 function releaseFetch(tagName: string): typeof fetch {
   return (async (url: string | URL | Request) => {
     assert.equal(String(url), CODEX_RELEASE_URL);
-    return new Response(JSON.stringify({ tag_name: tagName }), {
+    return new Response(JSON.stringify({ tag_name: tagName, draft: false, prerelease: false }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -97,7 +97,9 @@ test("inference refreshes an expired release cache while retaining its last know
       let calls = 0;
       globalThis.fetch = (async () => {
         calls++;
-        return new Response(JSON.stringify({ tag_name: "rust-v99.0.2" }));
+        return new Response(
+          JSON.stringify({ tag_name: "rust-v99.0.2", draft: false, prerelease: false })
+        );
       }) as typeof fetch;
       assert.equal(getCodexClientVersion(), "99.0.1");
       assert.equal(getCodexClientVersion(), "99.0.1");
@@ -126,7 +128,9 @@ test("a stale npm discovery cache cannot mask a newer release forever", async ()
       let calls = 0;
       globalThis.fetch = (async () => {
         calls++;
-        return new Response(JSON.stringify({ tag_name: "rust-v99.0.2" }));
+        return new Response(
+          JSON.stringify({ tag_name: "rust-v99.0.2", draft: false, prerelease: false })
+        );
       }) as typeof fetch;
       getCodexClientVersion();
       await new Promise((resolve) => setImmediate(resolve));
@@ -176,7 +180,7 @@ test("a fresh npm cache does not postpone an expired release lookup", async () =
       let calls = 0;
       globalThis.fetch = async () => {
         calls++;
-        return Response.json({ tag_name: "rust-v99.0.2" });
+        return Response.json({ tag_name: "rust-v99.0.2", draft: false, prerelease: false });
       };
       assert.equal(getCodexClientVersion(), "99.0.1");
       await new Promise((resolve) => setImmediate(resolve));

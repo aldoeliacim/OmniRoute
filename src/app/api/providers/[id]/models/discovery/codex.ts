@@ -548,13 +548,13 @@ export async function fetchCodexDiscoveryModels({
   if (!accessToken) return { models: [], failure: { code: "NO_CREDENTIAL" } };
 
   try {
-    await refreshCodexClientVersion(fetchImpl);
+    const version = await refreshCodexClientVersion(fetchImpl);
     const workspaceId =
       toNonEmptyString(providerSpecificData?.workspaceId) ||
       toNonEmptyString(providerSpecificData?.chatgptAccountId) ||
       toNonEmptyString(providerSpecificData?.accountId);
     const headers: Record<string, string> = {
-      ...getCodexDefaultHeaders(),
+      ...getCodexDefaultHeaders(version),
       Accept: "application/json",
       "Content-Type": "application/json",
       Authorization: `Bearer ${accessToken}`,
@@ -562,7 +562,7 @@ export async function fetchCodexDiscoveryModels({
     };
     if (workspaceId) headers["chatgpt-account-id"] = workspaceId;
 
-    const response = await fetchImpl(buildCodexModelsUrl(), {
+    const response = await fetchImpl(buildCodexModelsUrl(version), {
       method: "GET",
       headers,
     });

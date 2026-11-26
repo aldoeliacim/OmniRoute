@@ -15,12 +15,10 @@ export {
 const CODEX_VERSION_METADATA_URL = "https://registry.npmjs.org/@openai%2Fcodex/latest";
 const CODEX_VERSION_RETRY_MS = 5 * 60 * 1000;
 const CODEX_VERSION_METADATA_MAX_BYTES = 64 * 1024;
+const CODEX_STABLE_VERSION_PATTERN = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 const codexVersionMetadataSchema = z.object({
   name: z.literal("@openai/codex"),
-  version: z
-    .string()
-    .trim()
-    .regex(/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/),
+  version: z.string().regex(CODEX_STABLE_VERSION_PATTERN),
 });
 
 export type CodexClientVersionFetch = (
@@ -44,7 +42,7 @@ export const CODEX_VERSION_FETCH_TIMEOUT_MS = 20_000;
 const SAFE_HEADER_TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 const SAFE_HEADER_VALUE_PATTERN = /^[\x20-\x7E]{1,200}$/;
 const SAFE_CODEX_SESSION_ID_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/;
-const CODEX_DOTTED_TRIPLE_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
+const CODEX_DOTTED_TRIPLE_PATTERN = CODEX_STABLE_VERSION_PATTERN;
 
 type CodexVersionCache = {
   fetchedAt: number;
@@ -149,7 +147,7 @@ async function fetchCodexReleaseTag(fetchImpl: FetchLike): Promise<string | null
       prerelease?: unknown;
       draft?: unknown;
     };
-    if (payload?.prerelease === true || payload?.draft === true) return null;
+    if (payload?.prerelease !== false || payload?.draft !== false) return null;
     return parseCodexReleaseTag(payload?.tag_name);
   } catch {
     return null;
@@ -417,11 +415,11 @@ export function getCodexUserAgent(versionOverride?: string | null): string {
   return `codex-cli/${version} (${DEFAULT_CODEX_USER_AGENT_PLATFORM}; ${DEFAULT_CODEX_USER_AGENT_ARCH})`;
 }
 
-export function getCodexDefaultHeaders(): Record<string, string> {
+export function getCodexDefaultHeaders(version = getCodexClientVersion()): Record<string, string> {
   return {
-    Version: getCodexClientVersion(),
+    Version: version,
     "Openai-Beta": "responses_websockets=2026-02-06",
-    "User-Agent": getCodexUserAgent(),
+    "User-Agent": getCodexUserAgent(version),
   };
 }
 
