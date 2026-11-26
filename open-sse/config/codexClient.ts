@@ -31,6 +31,7 @@ type CodexClientVersionSource = "override" | "registry" | "pinned" | "fallback";
 let cachedCodexVersion: string | null = null;
 let registryObservedAt = 0;
 let registryGeneration = 0;
+let registryPublication = 0;
 let githubGeneration = 0;
 let codexVersionRefreshAt = 0;
 let codexVersionRefresh: Promise<string> | null = null;
@@ -220,10 +221,14 @@ export function resolveCodexClientVersion(
   if (versionInFlight) return versionInFlight;
 
   const generation = githubGeneration;
+  const registryAtStart = registryGeneration;
+  const publicationAtStart = registryPublication;
   const current = (async () => {
     const fetched = await fetchCodexReleaseTag(fetchImpl, parentSignal, parentDeadline);
     if (
       generation !== githubGeneration ||
+      registryAtStart !== registryGeneration ||
+      publicationAtStart !== registryPublication ||
       isCurrent?.() === false ||
       parentSignal?.aborted ||
       (parentDeadline !== undefined && performance.now() >= parentDeadline)
@@ -406,6 +411,7 @@ export function refreshCodexClientVersion(fetchImpl: CodexClientVersionFetch): P
         if (generation !== registryGeneration) return getCodexClientVersion();
         if (parsed.success) {
           cachedCodexVersion = parsed.data.version;
+          registryPublication += 1;
           registryObservedAt = Date.now();
           codexVersionSource = "registry";
           refreshAfter = CODEX_VERSION_CACHE_TTL_MS;
