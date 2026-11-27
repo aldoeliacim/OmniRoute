@@ -6,7 +6,7 @@ import { getCachedProviderConnections } from "@/lib/db/readCache";
 import { getSettings } from "@/lib/db/settings";
 import { getProviderRegistry } from "./providerRegistryAccessor";
 import type { ConnectionFields } from "@/lib/db/encryption";
-import { NOAUTH_PROVIDERS } from "@/shared/constants/providers";
+import { NOAUTH_PROVIDERS, resolveProviderId } from "@/shared/constants/providers";
 import { isMicrosoftDesignerWebRetiredProviderId } from "@/shared/constants/designerWebRetirement";
 import { isRuntimeRetiredProviderId } from "@/shared/constants/providerRetirement";
 import { isCommonChatGptWebRetiredProviderId } from "@/shared/constants/chatgptWebRetirement";
@@ -61,6 +61,7 @@ import { resolveProviderAlias } from "../model.ts";
 import { filterExcludedCandidates } from "./candidateOverrides";
 import { getExcludedConnectionIds } from "@/lib/db/autoCandidateOverrides";
 import { isNoAuthProviderReadyForAutoRouting } from "./noAuthReadiness";
+import { isDevinBinAvailable } from "../../executors/devinCliBinary.ts";
 import {
   filterResilienceBlockedCandidates,
   buildConnectionResilienceMap,
@@ -603,7 +604,11 @@ export async function prepareVirtualAutoComboInputs(
     }
   }
 
-  const validConnections = runtimeConnections.filter(hasUsableConnectionCredential);
+  const validConnections = runtimeConnections.filter((conn) => {
+    if (!hasUsableConnectionCredential(conn)) return false;
+    // Host runtime availability is not account health; never cool down credentials.
+    return resolveProviderId(conn.provider) !== "devin-cli" || isDevinBinAvailable();
+  });
 
   const candidatePool: VirtualAutoComboCandidate[] = [];
   const registry = getProviderRegistry();

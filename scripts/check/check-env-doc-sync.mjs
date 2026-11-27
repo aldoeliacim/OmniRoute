@@ -36,6 +36,7 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const IGNORE_FROM_CODE = new Set([
   "NODE_ENV",
   "PATH",
+  "PATHEXT", // Windows executable search extensions, inherited from the platform.
   "HOME",
   "USER",
   "LOGNAME",

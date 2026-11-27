@@ -212,7 +212,12 @@ test("desktop release context is not app configuration, while undocumented app v
   const result = runEnvDocSync({
     envExampleText: "",
     envDocText: "",
-    codeVars: new Set(["GITHUB_REPOSITORY", "VERSION", "OMNIROUTE_UNDOCUMENTED_APP_OPTION"]),
+    codeVars: new Set([
+      "GITHUB_REPOSITORY",
+      "VERSION",
+      "PATHEXT",
+      "OMNIROUTE_UNDOCUMENTED_APP_OPTION",
+    ]),
     docOnlyAllowlist: new Set(),
     envOnlyAllowlist: new Set(),
   });
