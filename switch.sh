@@ -4,8 +4,8 @@
 # Refuses unless preswitch.sh <tag> completed for exactly <system-path>. Reissues the
 # migration receipt from the hash the CURRENT system authorizes to the one the new system
 # requires (reissue-receipt.py keeps the old receipt), switches, then judges the outcome by
-# the service itself: active, a stable main PID and /api/health 200. switch-to-configuration's
-# exit code is not the verdict (an unrelated activation snippet can fail on this host).
+# the service itself: active, a stable main PID and /api/health 200. Both the
+# profile update and switch-to-configuration must also succeed.
 # Any failure restores the old receipt and the previous system, and re-verifies health.
 set -u
 TAG=${1:?tag}; NEW=${2:?system path}
@@ -75,17 +75,35 @@ if [ "$OLD_HASH" != "$NEW_HASH" ] || [ "$CUR_VERSION" != "$NEW_VERSION" ]; then
   log "receipt_backup=$BACKUP"
 fi
 
-nix-env --profile /nix/var/nix/profiles/system --set "$NEW" && "$NEW/bin/switch-to-configuration" switch >> "$OUT.log" 2>&1
-log "switch_to_configuration_rc=$?"
-if healthy "$NEW"; then log "switch=OK"; exit 0; fi
+switch_rc=0
+nix-env --profile /nix/var/nix/profiles/system --set "$NEW" && "$NEW/bin/switch-to-configuration" switch >> "$OUT.log" 2>&1 || switch_rc=$?
+log "switch_to_configuration_rc=$switch_rc"
+if [ "$switch_rc" -eq 0 ] && healthy "$NEW"; then log "switch=OK"; exit 0; fi
 
 log "switch=FAILED; rolling back"
 sudo -n journalctl -u omniroute --since "-3min" --no-pager -o cat | tail -15 >> "$OUT" 2>&1
+restore_rc=0
 if [ -n "$BACKUP" ]; then
-  install -o root -g omniroute -m 0640 "$BACKUP" "$RECEIPT.rollback.tmp" && mv -f "$RECEIPT.rollback.tmp" "$RECEIPT"
-  log "receipt_restored_from=$BACKUP"
+  install -o root -g omniroute -m 0640 "$BACKUP" "$RECEIPT.rollback.tmp" && mv -f "$RECEIPT.rollback.tmp" "$RECEIPT" || restore_rc=$?
+  if [ "$restore_rc" -eq 0 ]; then
+    log "receipt_restored_from=$BACKUP"
+  else
+    log "receipt_restore_rc=$restore_rc"
+  fi
 fi
-nix-env --profile /nix/var/nix/profiles/system --set "$PREV" && "$PREV/bin/switch-to-configuration" switch >> "$OUT.log" 2>&1
-log "rollback_switch_rc=$?"
-if healthy "$PREV"; then log "rollback=OK"; else log "rollback=UNHEALTHY"; fi
+rollback_profile_rc=0
+nix-env --profile /nix/var/nix/profiles/system --set "$PREV" || rollback_profile_rc=$?
+log "rollback_profile_rc=$rollback_profile_rc"
+rollback_rc=0
+"$PREV/bin/switch-to-configuration" switch >> "$OUT.log" 2>&1 || rollback_rc=$?
+log "rollback_switch_rc=$rollback_rc"
+if healthy "$PREV"; then
+  if [ "$restore_rc" -eq 0 ] && [ "$rollback_profile_rc" -eq 0 ] && [ "$rollback_rc" -eq 0 ]; then
+    log "rollback=OK"
+  else
+    log "rollback=FAILED"
+  fi
+else
+  log "rollback=UNHEALTHY"
+fi
 exit 1

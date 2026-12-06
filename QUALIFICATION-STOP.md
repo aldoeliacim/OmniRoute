@@ -34,8 +34,10 @@ misleading child output says success. The regression executes that loop's actual
 shell text with disposable child/host-command fixtures; it is not a full native
 host transaction, a root-authority qualification, or an activation. The
 unconditional stops above it and in the wrapper remain unchanged. The historical
-`switch.sh` can still report success despite a failed native configuration switch
-when its health predicate passes; that policy is not qualified by this change.
+`switch.sh` now rejects a failed profile or native configuration switch even if
+health would pass, and retains failure across independently attempted rollback
+steps. Its complete shell runs in tests with relocated disposable synthetic host
+commands; these are not real activation, authority, migration or recovery proof.
 
 Unclosed blockers: immutable root-executed admission and independently authenticated
 public source/package anchors while binding the private candidate; full unchanged
