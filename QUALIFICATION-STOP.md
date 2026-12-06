@@ -4,7 +4,10 @@ This is an incremental safety stop, **not a qualified promotion driver**. The
 historical chain and all its gate logic remain below the unconditional refusal in
 `promote.sh`; the unit entry point also refuses before fetching refs or starting
 a transient unit. This stop does not revoke direct privileged execution of the
-historical helpers and is not an immutable root admission gate.
+historical helpers and is not an immutable root admission gate. An incremental,
+fixed-path root-owned refusal entrypoint is now provided for the final preswitch and
+switch calls. It is not installed on the host and does not authorize either action;
+see `ROOT-AUTHORITY.md` for its trust boundary and remaining work.
 
 Observed locally: the active systemd unit points to
 `/nix/store/vyfacalfw7yc22ikf4ggwvninlily1lb-omniroute-custom-3.8.54-x86_64`;

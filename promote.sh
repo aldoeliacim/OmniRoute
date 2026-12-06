@@ -159,7 +159,7 @@ for attempt in 1 2 3; do
   [ "$($G rev-parse HEAD^{tree})" = "$(git -C "$NC" rev-parse HEAD^{tree})" ] || stop "tree differs"
   step "/etc/nixos main = $T, tree-equal"
   rc=0
-  sudo -n env CANDIDATE="$NC" bash "$D/preswitch.sh" "$T" > "$S/preswitch-$T.log" 2>&1 || rc=$?
+  sudo -n /var/lib/omniroute-promotion/root-promotion-gate.py preswitch "$T" "$NC" > "$S/preswitch-$T.log" 2>&1 || rc=$?
   step "preswitch rc=$rc"
   [ "$rc" -eq 0 ] || stop "preswitch rc=$rc"
   PRE=/home/hal/.hermes/cache/scratch/preswitch-$T.txt
@@ -171,7 +171,7 @@ for attempt in 1 2 3; do
     continue
   fi
   rc=0
-  sudo -n bash "$D/switch.sh" "$T" "$SYS" > "$S/switch-$T.log" 2>&1 || rc=$?
+  sudo -n /var/lib/omniroute-promotion/root-promotion-gate.py switch "$T" "$SYS" > "$S/switch-$T.log" 2>&1 || rc=$?
   step "switch rc=$rc"
   [ "$rc" -eq 0 ] || stop "switch rc=$rc"
   sudo -n grep -E '^(previous|next|switch_to_configuration_rc|healthy|switch)=?' "$S/switch-$T.log" | cut -c1-160

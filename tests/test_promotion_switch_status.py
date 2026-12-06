@@ -8,6 +8,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PromotionFinalPath(unittest.TestCase):
+    def test_privileged_children_use_fixed_root_authority(self):
+        source = (ROOT / 'promote.sh').read_text()
+        self.assertIn('sudo -n /var/lib/omniroute-promotion/root-promotion-gate.py preswitch', source)
+        self.assertIn('sudo -n /var/lib/omniroute-promotion/root-promotion-gate.py switch', source)
+        self.assertNotIn('bash "$D/preswitch.sh"', source)
+        self.assertNotIn('bash "$D/switch.sh"', source)
+
     def run_final_path(self, preswitch_rc, switch_rc, mutant=None):
         # Execute the actual final integration loop, with only its dependencies
         # relocated to disposable local fixtures. The production stop remains intact.
@@ -34,6 +41,8 @@ class PromotionFinalPath(unittest.TestCase):
                 path.chmod(0o755)
             (root / 'preswitch-commit.txt').write_text('rehearsal_verdict=pass\nsystem=fixture\n')
             loop = loop.replace('/home/hal/.hermes/cache/scratch/preswitch-$T.txt', str(root / 'preswitch-$T.txt'))
+            loop = loop.replace('/var/lib/omniroute-promotion/root-promotion-gate.py preswitch', 'bash "$D/preswitch.sh"')
+            loop = loop.replace('/var/lib/omniroute-promotion/root-promotion-gate.py switch', 'bash "$D/switch.sh"')
             prelude = '''set -o pipefail
 NC=fixture NBASE=base D="$FIXTURE" S="$FIXTURE" G=gitstub
 git() { case "$*" in *rev-list*) :;; *"rev-parse --short HEAD"*) echo commit;; *"rev-parse HEAD^{tree}"*) echo tree;; *"rev-parse HEAD"*) echo commit;; esac; }
