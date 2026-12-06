@@ -34,6 +34,11 @@ misleading child output says success. The regression executes that loop's actual
 shell text with disposable child/host-command fixtures; it is not a full native
 host transaction, a root-authority qualification, or an activation. The
 unconditional stops above it and in the wrapper remain unchanged. The historical
+`preswitch.sh` now rejects failed build, backup and rehearsal child statuses before
+publishing a completion, including when output or a prior receipt looks successful.
+Its complete shell is exercised with relocated synthetic commands; this does not
+qualify backup consistency, child retirement, receipt authority or root deployment.
+The historical
 `switch.sh` now rejects a failed profile or native configuration switch even if
 health would pass, and retains failure across independently attempted rollback
 steps. Its complete shell runs in tests with relocated disposable synthetic host
