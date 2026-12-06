@@ -5,6 +5,10 @@
 # (the idle I/O class starved `npm pack` behind the Actions runners for 11+ minutes).
 # Usage: CAND=… LANE=… NC=… NBASE=… TWIN=… DEPS=… NIXMSG=… [ATT=…] promote-unit.sh [--wait]
 # Follow: journalctl -u omniroute-promote-<lane>; log: <release root>/promote-<lane>.log
+# Fail before fetching refs or starting a unit; see the stop in promote.sh.
+printf '%s\n' 'UNQUALIFIED_PROMOTION_DRIVER: promotion disabled; see promotion qualification evidence' >&2
+exit 1
+
 set -euo pipefail
 D=$(dirname "$(readlink -f "$0")")
 : "${CAND:?}" "${LANE:?}" "${NC:?}" "${NBASE:?}" "${TWIN:?}" "${DEPS:?}" "${NIXMSG:?}"

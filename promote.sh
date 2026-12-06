@@ -14,6 +14,13 @@
 #   TWIN    public twin branch on the fork (must equal CAND)
 #   DEPS    dependency closure for CAND's lockfile      NIXMSG text for the NixOS commit
 #   ATT     release attempt (default 01)
+# The historical chain is not an admissible production transaction.  In particular,
+# its privileged scripts and public-source authority are not immutable, and its
+# rollback/cleanup integration is not qualified.  Do not add an environment bypass:
+# replace this stop only together with the independently reviewed end-to-end driver.
+printf '%s\n' 'UNQUALIFIED_PROMOTION_DRIVER: promotion disabled; see promotion qualification evidence' >&2
+exit 1
+
 set -o pipefail
 : "${CAND:?}" "${LANE:?}" "${NC:?}" "${NBASE:?}" "${TWIN:?}" "${DEPS:?}" "${NIXMSG:?}"
 ATT=${ATT:-01}
