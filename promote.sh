@@ -158,7 +158,10 @@ for attempt in 1 2 3; do
   fi
   [ "$($G rev-parse HEAD^{tree})" = "$(git -C "$NC" rev-parse HEAD^{tree})" ] || stop "tree differs"
   step "/etc/nixos main = $T, tree-equal"
-  sudo -n env CANDIDATE="$NC" bash "$D/preswitch.sh" "$T" > "$S/preswitch-$T.log" 2>&1; step "preswitch rc=$?"
+  rc=0
+  sudo -n env CANDIDATE="$NC" bash "$D/preswitch.sh" "$T" > "$S/preswitch-$T.log" 2>&1 || rc=$?
+  step "preswitch rc=$rc"
+  [ "$rc" -eq 0 ] || stop "preswitch rc=$rc"
   PRE=/home/hal/.hermes/cache/scratch/preswitch-$T.txt
   sudo -n grep -E '^(integrity|preflights|health|localonly|rehearsal_db|rehearsal_verdict|preswitch_complete)' "$PRE" | cut -c1-120 | tr '\n' ' '; echo
   sudo -n grep -qx 'rehearsal_verdict=pass' "$PRE" || stop "no passing rehearsal verdict"
@@ -167,7 +170,10 @@ for attempt in 1 2 3; do
     step "/etc/nixos changed during the rehearsal ($($G log --oneline -1 | cut -c1-60)); re-integrating"
     continue
   fi
-  sudo -n bash "$D/switch.sh" "$T" "$SYS" > "$S/switch-$T.log" 2>&1; step "switch rc=$?"
+  rc=0
+  sudo -n bash "$D/switch.sh" "$T" "$SYS" > "$S/switch-$T.log" 2>&1 || rc=$?
+  step "switch rc=$rc"
+  [ "$rc" -eq 0 ] || stop "switch rc=$rc"
   sudo -n grep -E '^(previous|next|switch_to_configuration_rc|healthy|switch)=?' "$S/switch-$T.log" | cut -c1-160
   step "omniroute $(systemctl is-active omniroute.service), health $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:20128/api/health), failed units $(systemctl --failed --no-legend --plain | wc -l)"
   step "chain complete"

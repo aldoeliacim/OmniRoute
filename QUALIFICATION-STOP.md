@@ -28,6 +28,15 @@ Host `/etc/nixos` HEAD/main observed `e6f5f3fdb0d921737fe31160fda1693509a116aa`,
 with unrelated dirty retro-station files; they were not modified. No live service,
 configuration, credential, remote, or provider request was changed or made.
 
+The historical final integration loop now refuses a nonzero preswitch or switch
+child status before reporting completion, including when a stale rehearsal receipt or
+misleading child output says success. The regression executes that loop's actual
+shell text with disposable child/host-command fixtures; it is not a full native
+host transaction, a root-authority qualification, or an activation. The
+unconditional stops above it and in the wrapper remain unchanged. The historical
+`switch.sh` can still report success despite a failed native configuration switch
+when its health predicate passes; that policy is not qualified by this change.
+
 Unclosed blockers: immutable root-executed admission and independently authenticated
 public source/package anchors while binding the private candidate; full unchanged
 artifact/secret and other release gates; native host-adapter status custody and
