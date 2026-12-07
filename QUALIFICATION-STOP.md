@@ -41,6 +41,11 @@ unconditional stops above it and in the wrapper remain unchanged. The historical
 publishing a completion, including when output or a prior receipt looks successful.
 Its complete shell is exercised with relocated synthetic commands; this does not
 qualify backup consistency, child retirement, receipt authority or root deployment.
+The embedded SQLite backup worker now refuses any `integrity_check` result other
+than the single `ok` row, before copying the environment or starting rehearsal.
+An isolated native SQLite CHECK-constraint violation reproduced the prior rc0 and
+is rejected after this change; this is not proof of snapshot consistency, backup
+child custody, bounded completion, crash recovery, or migration compatibility.
 The historical
 `switch.sh` now rejects a failed profile or native configuration switch even if
 health would pass, and retains failure across independently attempted rollback

@@ -17,7 +17,11 @@ import os, shutil, sqlite3, sys
 b=sys.argv[1]; os.mkdir(b,0o700)
 s=sqlite3.connect('file:/var/lib/omniroute/storage.sqlite?mode=ro',uri=True,timeout=30); d=sqlite3.connect(os.path.join(b,'storage.sqlite')); s.backup(d); d.close(); s.close()
 os.chmod(os.path.join(b,'storage.sqlite'),0o600)
-c=sqlite3.connect(os.path.join(b,'storage.sqlite')); print('integrity',c.execute('pragma integrity_check').fetchone()[0])
+with sqlite3.connect(os.path.join(b,'storage.sqlite')) as c:
+    results = c.execute('pragma integrity_check').fetchall()
+if results != [('ok',)]:
+    raise RuntimeError('backup integrity check failed')
+print('integrity ok')
 shutil.copy2('/var/lib/omniroute/.env',os.path.join(b,'.env')); os.chmod(os.path.join(b,'.env'),0o600)
 EOF
 /run/current-system/sw/bin/bash /home/hal/omniroute-safety-stop-release-20261101-driver/start-rehearsal.sh "$S" "$B" < /dev/null \
