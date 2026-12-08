@@ -39,7 +39,9 @@ type GeminiStreamPart = Record<string, unknown> & {
 
 type SSEDataLineNormalizer = {
   hasPending: () => boolean;
-  normalize: (lines: string[]) => string[];
+  normalize: (lines: string[], final?: boolean) => string[];
+  invalid: () => boolean;
+  stopped: () => boolean;
 };
 
 type SSEEventPrefixBuffer = {
@@ -137,8 +139,16 @@ function extractSseDataLine(line: string): string | null {
   return trimmed.slice(5).trimStart();
 }
 
-export function createSSEDataLineNormalizer(): SSEDataLineNormalizer {
+export function createSSEDataLineNormalizer(
+  options: { guardClaude?: boolean } = {}
+): SSEDataLineNormalizer {
   let pendingEventLines: string[] = [];
+  let pendingBytes = 0;
+  let invalid = false;
+  let stopped = false;
+  let heldStop: string[] | null = null;
+  const encode = (payload: SSEJsonPayload) =>
+    payload.done === true ? "data: [DONE]" : `data: ${JSON.stringify(payload)}`;
 
   const getPendingDataLines = () =>
     pendingEventLines
@@ -176,6 +186,30 @@ export function createSSEDataLineNormalizer(): SSEDataLineNormalizer {
       }
     }
 
+    if (options.guardClaude) {
+      const named = passthroughLines.filter((line) => line.startsWith("event:"));
+      const event = named.length ? named[named.length - 1].slice(6).trim() : "";
+      const parsed = dataLines.length ? parseSSEDataLines(dataLines, { logWarning: false }) : null;
+      if (
+        (dataLines.length &&
+          (!isRecord(parsed) ||
+            typeof parsed.type !== "string" ||
+            (event && event !== parsed.type))) ||
+        (!dataLines.length && event === "message_stop")
+      ) {
+        invalid = true;
+        pendingEventLines = [];
+        pendingBytes = 0;
+        return;
+      }
+      if (parsed?.type === "message_stop") {
+        stopped = true;
+        heldStop = [...passthroughLines, encode(parsed), ""];
+        pendingEventLines = [];
+        pendingBytes = 0;
+        return;
+      }
+    }
     output.push(...passthroughLines);
     if (dataLines.length > 0) {
       const parsed = parseSSEDataLines(dataLines, { logWarning: false });
@@ -190,26 +224,51 @@ export function createSSEDataLineNormalizer(): SSEDataLineNormalizer {
 
     output.push("");
     pendingEventLines = [];
+    pendingBytes = 0;
   };
 
   return {
+    invalid: () => invalid,
+    stopped: () => stopped,
     hasPending() {
       return pendingEventLines.length > 0;
     },
-    normalize(lines: string[]) {
+    normalize(lines: string[], final = false) {
       const output: string[] = [];
       for (const line of lines) {
         const normalizedLine = line.replace(CR_STRIP_RE, "");
         const trimmed = normalizedLine.trim();
 
-        if (trimmed && SSE_FIELD_RE.test(trimmed) && hasSelfDescribingPendingDataPayload()) {
+        if (
+          !options.guardClaude &&
+          trimmed &&
+          SSE_FIELD_RE.test(trimmed) &&
+          hasSelfDescribingPendingDataPayload()
+        ) {
           flush(output);
         }
 
-        pendingEventLines.push(normalizedLine);
-        if (!trimmed) {
-          flush(output);
+        pendingBytes +=
+          Buffer.byteLength(normalizedLine, "utf8") + (normalizedLine && pendingBytes ? 1 : 0);
+        if (options.guardClaude && pendingBytes > 64 * 1024 * 1024) {
+          invalid = true;
+          break;
         }
+        pendingEventLines.push(normalizedLine);
+        // Only a truly empty line delimits an SSE event. A whitespace-only
+        // line is an unknown field inside the same event (WHATWG SSE §9.2.6);
+        // treating it as a delimiter lets `event: ping\n \ndata: message_stop`
+        // split into two frames and smuggle a success terminator past the
+        // named-event/type check. So under the Claude guard only an exactly
+        // empty line flushes; otherwise preserve the live whitespace behavior.
+        if (options.guardClaude ? normalizedLine === "" : !trimmed) {
+          flush(output);
+          if (invalid) break;
+        }
+      }
+      if (final && options.guardClaude && heldStop && !invalid && !pendingEventLines.length) {
+        output.push(...heldStop);
+        heldStop = null;
       }
       return output;
     },

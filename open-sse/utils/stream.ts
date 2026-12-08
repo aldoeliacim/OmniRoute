@@ -885,6 +885,9 @@ export function createSSEStream(options: StreamOptions = {}) {
     !clientExpectsResponsesStream && !clientExpectsClaudeStream && !clientExpectsAntigravityStream;
 
   let buffer = "";
+  // Track a chunk that ends on a bare CR so a following chunk starting with LF
+  // does not re-split one CRLF terminator into two frames (guard normalization).
+  let previousChunkEndedCR = false;
   let usage: UsageLike | null = null;
   const mergePassthroughCacheCreationUsage = (value: unknown) => {
     if (!value) return;
@@ -1117,7 +1120,20 @@ export function createSSEStream(options: StreamOptions = {}) {
     forwardEvent:
       clientResponseFormat === FORMATS.OPENAI_RESPONSES || clientResponseFormat === FORMATS.CLAUDE,
   });
-  const multilineSseDataLineNormalizer = createSSEDataLineNormalizer();
+  const guardClaude = providerWireFormat === FORMATS.CLAUDE;
+  const requireClaudeStop = guardClaude && clientExpectsClaudeStream;
+  const multilineSseDataLineNormalizer = createSSEDataLineNormalizer({ guardClaude });
+  const claudeTerminal = guardClaude ? multilineSseDataLineNormalizer : null;
+
+  // Guard-scoped completion deferral (live 3.8.54 has no deferredCompletionTimer).
+  // When validating a native Claude stream, the upstream `message_delta`
+  // (stop_reason) translates to a client completion chunk (openai
+  // `finish_reason:"stop"`). In a genuine Claude stream that event is always
+  // immediately followed by `message_stop`, so holding its translated chunk
+  // until the terminal is validated preserves ordering for honest streams but
+  // prevents a forged/truncated stream from leaking a success terminator before
+  // the framing guard can fail it closed.
+  const deferredClaudeCompletion: { output: string; item: Record<string, unknown> }[] = [];
 
   const clearIdleTimer = () => {
     if (idleTimer) {
@@ -1339,10 +1355,39 @@ export function createSSEStream(options: StreamOptions = {}) {
     }
 
     const output = formatSSE(itemSanitized, sourceFormat);
+
+    // Under the native-Claude framing guard, hold the translated completion
+    // chunk (the one carrying finish_reason) until the stream terminal is
+    // validated. This only applies to the OpenAI Chat Completions client shape,
+    // whose finish_reason is emitted inline mid-stream; the Responses client and
+    // the native Claude client already synthesize/hold their terminators at
+    // flush. A genuine Claude stream emits `message_delta` immediately before
+    // `message_stop`, so deferring to flush is order-preserving for honest
+    // streams while denying a forged/truncated stream any early success token.
+    if (guardClaude && sourceFormat === FORMATS.OPENAI && !isResponsesEvent && isFinishChunk) {
+      clientPayloadCollector.push(itemSanitized);
+      forwardedValuableChunk = true;
+      translateForwardedUsage = true;
+      deferredClaudeCompletion.push({ output, item: itemSanitized });
+      return;
+    }
+
     clientPayloadCollector.push(itemSanitized);
     reqLogger?.appendConvertedChunk?.(output);
     forwardedValuableChunk = true;
     forward(controller, encoder.encode(output));
+  };
+
+  // Release any completion chunk held by the Claude framing guard. Called from
+  // flush() on the clean-completion path only; on a guard abort flush returns
+  // early (upstreamErrorForwarded) so the held chunk is dropped and no success
+  // terminator ever reaches the client.
+  const releaseDeferredClaudeCompletion = (controller: TransformStreamDefaultController): void => {
+    if (!deferredClaudeCompletion.length) return;
+    for (const { output } of deferredClaudeCompletion.splice(0)) {
+      reqLogger?.appendConvertedChunk?.(output);
+      forward(controller, encoder.encode(output));
+    }
   };
 
   const emitFinalSseMetadata = async (
@@ -1513,6 +1558,46 @@ export function createSSEStream(options: StreamOptions = {}) {
     return true;
   };
 
+  // Reject a forged/incomplete native Claude SSE stream at the transform layer.
+  // On the live 3.8.54 base there is NO disconnect-aware max_tokens truncation
+  // handler (that landed in 3.8.56), so the framing guard itself must fail the
+  // stream closed: emit a provider-visible error frame (never a success
+  // terminator) and abort via the failure boundary with the given code.
+  const abortWithPublicStreamError = (
+    controller: TransformStreamDefaultController<Uint8Array>,
+    message: string,
+    code: string
+  ): void => {
+    const internalFailure: StreamFailurePayload = {
+      status: 502,
+      message,
+      code,
+      type: "api_error",
+      streamSnapshot: buildStreamFailureSnapshot(providerPayloadCollector),
+    };
+    try {
+      const fmtSource = mode === STREAM_MODE.PASSTHROUGH ? clientResponseFormat : sourceFormat;
+      const formatted = formatTranslatedStreamError(internalFailure, fmtSource);
+      // Strip any trailing success terminator so a rejected stream can never
+      // hand the client a clean `[DONE]`.
+      const output = formatted.replace(/data: \[DONE\]\n\n$/, "");
+      if (output) {
+        reqLogger?.appendConvertedChunk?.(output);
+        forward(controller, encoder.encode(output));
+      }
+    } catch (e) {
+      console.debug("[STREAM] abortWithPublicStreamError format error:", e);
+    }
+    upstreamErrorForwarded = true;
+    doneSent = true;
+    abortStreamFailure(controller, internalFailure, message, {
+      notifyComplete: true,
+      ...(code === "invalid_sse_payload"
+        ? { preserveQueuedChunks: true, terminate: !flushing }
+        : failureBoundaryOptions()),
+    });
+  };
+
   const sseStream = new TransformStream(
     outputSink.wrap({
       start(controller) {
@@ -1557,19 +1642,34 @@ export function createSSEStream(options: StreamOptions = {}) {
         }
       },
 
-      transform(chunk, controller) {
-        if (streamTimedOut) return;
+      transform(chunk, controller, final = false) {
+        if (streamTimedOut || upstreamErrorForwarded) return;
         const now = Date.now();
         timing.markByte();
         lastChunkTime = now;
-        const text = decoder.decode(chunk, { stream: true });
-        buffer += text;
+        const text = final ? decoder.decode() : decoder.decode(chunk, { stream: true });
+        // Normalize CRLF/CR line endings to LF so the SSE framing guard sees a
+        // single canonical terminator. A chunk boundary that splits a CRLF
+        // (prev chunk ends on CR, next starts with LF) must not re-introduce a
+        // blank line that would let a forged frame split off a success token.
+        const normalizedText = text
+          ? (previousChunkEndedCR && text.startsWith("\n") ? text.slice(1) : text).replace(
+              /\r\n?/g,
+              "\n"
+            )
+          : text;
+        if (text) previousChunkEndedCR = text.endsWith("\r");
+        // On a non-guarded final flush, frame the trailing bytes as a complete
+        // event so the legacy tail handling still fires. Under the Claude guard
+        // the tail is handled explicitly in flush() so no synthetic blank line
+        // is appended (it would mask a missing message_stop).
+        buffer += final && !guardClaude ? `${normalizedText}\n\n` : normalizedText;
         reqLogger?.appendProviderChunk?.(text);
         const nlIdx = buffer.lastIndexOf("\n");
         const lines = nlIdx >= 0 ? buffer.slice(0, nlIdx).split("\n") : [];
         if (nlIdx >= 0) buffer = buffer.slice(nlIdx + 1);
 
-        for (const line of multilineSseDataLineNormalizer.normalize(lines)) {
+        for (const line of multilineSseDataLineNormalizer.normalize(lines, final && !guardClaude)) {
           const trimmed = line.trim();
 
           // Passthrough mode: normalize and forward
@@ -2774,6 +2874,10 @@ export function createSSEStream(options: StreamOptions = {}) {
             }
           }
         }
+
+        if (claudeTerminal?.invalid()) {
+          abortWithPublicStreamError(controller, "Invalid Claude SSE frame", "invalid_sse_payload");
+        }
       },
 
       async flush(controller) {
@@ -2793,10 +2897,35 @@ export function createSSEStream(options: StreamOptions = {}) {
           const remaining = decoder.decode();
           if (remaining) buffer += remaining;
           let normalizedTailLines: string[] = [];
-          if (multilineSseDataLineNormalizer.hasPending()) {
+          const unterminatedTail = buffer !== "";
+          if (multilineSseDataLineNormalizer.hasPending() || guardClaude) {
             const tailLines = buffer ? [buffer, ""] : [""];
-            normalizedTailLines = multilineSseDataLineNormalizer.normalize(tailLines);
+            normalizedTailLines = multilineSseDataLineNormalizer.normalize(tailLines, guardClaude);
             buffer = "";
+          }
+
+          if (claudeTerminal?.invalid()) {
+            abortWithPublicStreamError(
+              controller,
+              unterminatedTail
+                ? "Claude stream ended before message_stop"
+                : "Invalid Claude SSE frame",
+              unterminatedTail ? "stream_early_eof" : "invalid_sse_payload"
+            );
+            return;
+          }
+          if (
+            requireClaudeStop &&
+            claudeTerminal &&
+            !claudeTerminal.stopped() &&
+            !upstreamErrorForwarded
+          ) {
+            abortWithPublicStreamError(
+              controller,
+              "Claude stream ended before message_stop",
+              "stream_early_eof"
+            );
+            return;
           }
 
           if (mode === STREAM_MODE.PASSTHROUGH) {
@@ -3488,6 +3617,10 @@ export function createSSEStream(options: StreamOptions = {}) {
 
           // Send [DONE] (only if not already sent during transform)
           if (!doneSent) {
+            // Release the completion chunk held by the Claude framing guard now
+            // that a clean terminal has been reached. On a guard abort flush
+            // returns earlier (upstreamErrorForwarded) so this never runs.
+            releaseDeferredClaudeCompletion(controller);
             // Upstream stayed silent on usage: send the estimate as the canonical
             // trailing usage-only chunk before [DONE], like the passthrough flush.
             if (!translateForwardedUsage && hasValidUsage(state?.usage)) {
