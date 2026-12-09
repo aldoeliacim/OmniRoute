@@ -7,6 +7,7 @@ import type {
  * implementation; the only change is that closed-over request state arrives
  * through deps.
  */
+import { inheritLocalDevinSpawnFailure } from "../../utils/localDevinSpawnFailure.ts";
 import { markEmptyTurnExecution, inheritEmptyTurnPolicy } from "../../utils/emptyTurnPolicy.ts";
 import { noteUpstreamDispatch } from "../../utils/proxyFetch.ts";
 
@@ -724,7 +725,7 @@ export async function executeProviderRequest(
               return {
                 ...res,
                 _executionCredentials: execCreds,
-                response: inheritCodexResponseFence(
+                response: inheritLocalDevinSpawnFailure(res.response, inheritCodexResponseFence(
                   res.response,
                   inheritEmptyTurnPolicy(
                     res.response,
@@ -734,7 +735,7 @@ export async function executeProviderRequest(
                       headers: new Headers(normalizeHeaders(res.response.headers)),
                     })
                   )
-                ),
+                )),
               };
             }
 
@@ -807,13 +808,13 @@ export async function executeProviderRequest(
 
       return {
         ...rawResult,
-        response: inheritCodexResponseFence(
+        response: inheritLocalDevinSpawnFailure(rawResult.response, inheritCodexResponseFence(
           rawResult.response,
           inheritEmptyTurnPolicy(
             rawResult.response,
             new Response(payload, { status, statusText, headers: responseHeaders })
           )
-        ),
+        )),
         _dedupSnapshot: {
           status,
           statusText,

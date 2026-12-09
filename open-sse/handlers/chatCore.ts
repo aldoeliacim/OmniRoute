@@ -47,6 +47,7 @@ import {
 import { enforceFinalOutputTokenBudget } from "./chatCore/finalOutputBudget.ts";
 import { withResilienceActionsContext } from "./chatCore/resilienceAttemptContext.ts";
 import { notePreviousResponseResumed } from "./chatCore/resumedResilienceNotes.ts";
+import { inheritLocalDevinSpawnFailure } from "../utils/localDevinSpawnFailure.ts";
 import { runStreamingResponse } from "./chatCore/streamingResponse.ts";
 import { runStreamingTail } from "./chatCore/streamingTail.ts";
 import { sanitizeChatRequestBody } from "./chatCore/sanitization.ts";
@@ -3455,7 +3456,10 @@ async function handleChatCoreInner({
       upstreamHttpSelection = streamingOutcome.carry.upstreamHttpSelection;
       providerUrl = streamingOutcome.carry.providerUrl;
     }
-    if (streamingOutcome && streamingOutcome.response) return streamingOutcome.response;
+    if (streamingOutcome && streamingOutcome.response) {
+      inheritLocalDevinSpawnFailure(providerResponse, streamingOutcome.response.response);
+      return streamingOutcome.response;
+    }
   }
 
   // Non-streaming response
@@ -3602,6 +3606,7 @@ async function handleChatCoreInner({
       claudePromptCacheLogMeta = nonStreamingOutcome.carry.claudePromptCacheLogMeta;
       reasoningReplayHistory = nonStreamingOutcome.carry.reasoningReplayHistory;
       pipelineRecovered = nonStreamingOutcome.carry.pipelineRecovered;
+      inheritLocalDevinSpawnFailure(providerResponse, nonStreamingOutcome.response.response);
       return nonStreamingOutcome.response;
     }
   }
@@ -3693,6 +3698,7 @@ async function handleChatCoreInner({
   onPipelineStreamError = streamingTailOutcome.carry.onPipelineStreamError;
   onClientDisconnectFinalize = streamingTailOutcome.carry.onClientDisconnectFinalize;
   turnExecutionHandedOffToStream = streamingTailOutcome.carry.turnExecutionHandedOffToStream;
+  inheritLocalDevinSpawnFailure(providerResponse, streamingTailOutcome.result.response);
   return streamingTailOutcome.result;
   } finally {
     if (!turnExecutionHandedOffToStream) {

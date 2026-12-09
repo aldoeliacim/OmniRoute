@@ -32,6 +32,43 @@ import os from "node:os";
 import fs from "node:fs";
 import { BaseExecutor, type ExecuteInput, type ProviderCredentials } from "./base.ts";
 
+// Identity is established only by this executor after an OS-level spawn failure.
+// This is a wire-data boundary, not a security boundary against hostile in-process code.
+const localSpawnFailures = new WeakSet<Response>();
+
+export function isLocalDevinSpawnFailure(response: unknown): response is Response {
+  return response instanceof Response && localSpawnFailures.has(response);
+}
+
+export function inheritLocalDevinSpawnFailure(source: Response, target: Response): Response {
+  if (!localSpawnFailures.has(source) || localSpawnFailures.has(target)) return target;
+  localSpawnFailures.add(target);
+  const clone = target.clone;
+  Object.defineProperty(target, "clone", {
+    configurable: true,
+    value: function (this: Response): Response {
+      return inheritLocalDevinSpawnFailure(this, clone.call(this));
+    },
+  });
+  return target;
+}
+
+function localDevinSpawnFailure(): Response {
+  const response = Response.json(
+    { error: { message: "Devin CLI could not be started", type: "server_error" } },
+    { status: 503 }
+  );
+  localSpawnFailures.add(response);
+  const clone = response.clone;
+  Object.defineProperty(response, "clone", {
+    configurable: true,
+    value: function (this: Response): Response {
+      return inheritLocalDevinSpawnFailure(this, clone.call(this));
+    },
+  });
+  return response;
+}
+
 // ─── Binary discovery ────────────────────────────────────────────────────────
 
 function resolveDevinBin(): string {
@@ -150,6 +187,21 @@ export class DevinCliExecutor extends BaseExecutor {
     // raise that inside an EventEmitter listener — an uncaught exception for the whole server.
     let consumerGone = false;
     let childProcess: ReturnType<typeof spawn> | null = null;
+    let reapTimer: ReturnType<typeof setTimeout> | undefined;
+    const stopChild = () => {
+      const child = childProcess;
+      if (!child || child.exitCode !== null || child.signalCode !== null) return;
+      child.kill("SIGTERM");
+      if (!reapTimer) {
+        reapTimer = setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+        }, 500);
+        reapTimer.unref?.();
+      }
+    };
+    if (signal?.aborted) throw signal.reason;
+    let resolveSpawn!: (error: Error | null) => void;
+    const spawnOutcome = new Promise<Error | null>((resolve) => { resolveSpawn = resolve; });
 
     const sseStream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -173,7 +225,9 @@ export class DevinCliExecutor extends BaseExecutor {
         let spawnError: Error | null = null;
         let stdinClosed = false;
 
+        child.once("spawn", () => resolveSpawn(null));
         child.on("error", (err) => {
+          resolveSpawn(err);
           spawnError = err;
           const msg =
             err.message.includes("ENOENT") || err.message.includes("not found")
@@ -182,11 +236,7 @@ export class DevinCliExecutor extends BaseExecutor {
           finish(msg);
         });
 
-        if (signal) {
-          signal.addEventListener("abort", () => {
-            if (!child.killed) child.kill("SIGTERM");
-          });
-        }
+        if (signal) signal.addEventListener("abort", stopChild, { once: true });
 
         // ── JSON-RPC state machine ──────────────────────────────────────────
         let idCounter = 1;
@@ -251,7 +301,7 @@ export class DevinCliExecutor extends BaseExecutor {
 
           // Give it 2s to exit cleanly, then SIGKILL
           const killTimer = setTimeout(() => {
-            if (!child.killed) child.kill("SIGKILL");
+            if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
           }, 2000);
           killTimer.unref?.();
 
@@ -464,6 +514,8 @@ export class DevinCliExecutor extends BaseExecutor {
         });
 
         child.on("close", (code) => {
+          signal?.removeEventListener("abort", stopChild);
+          if (reapTimer) clearTimeout(reapTimer);
           if (!finished) {
             if (code !== 0 && !spawnError) {
               finish(roleEmitted ? undefined : `Devin CLI exited with code ${code}`);
@@ -482,10 +534,29 @@ export class DevinCliExecutor extends BaseExecutor {
       },
       cancel() {
         consumerGone = true;
-        if (childProcess && !childProcess.killed) childProcess.kill("SIGTERM");
+        stopChild();
       },
     });
 
+    const spawnFailure = await spawnOutcome;
+    if (signal?.aborted) {
+      await sseStream.cancel();
+      throw signal.reason;
+    }
+    if (spawnFailure) {
+      await sseStream.cancel();
+      return {
+        response:
+          process.platform !== "win32" &&
+          ["ENOENT", "EACCES"].includes((spawnFailure as NodeJS.ErrnoException).code ?? "")
+            ? localDevinSpawnFailure()
+            : Response.json(
+                { error: { message: "Devin CLI could not be started", type: "server_error" } },
+                { status: 503 }
+              ),
+        url: "devin://acp/stdio", headers: {}, transformedBody: null,
+      };
+    }
     return {
       response: new Response(sseStream, {
         status: 200,

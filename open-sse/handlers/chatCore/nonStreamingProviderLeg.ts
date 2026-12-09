@@ -31,6 +31,7 @@ import { extractUsageFromResponse } from "../usageExtractor.ts";
 import { cacheCreationFields } from "../../utils/cacheWriteUsage.ts";
 import { sanitizeUsagePayloadForRequest } from "../../utils/usageTracking.ts";
 import { readBuyerCostMicro } from "../../utils/buyerCostMicro.ts";
+import { inheritLocalDevinSpawnFailure } from "../../utils/localDevinSpawnFailure.ts";
 import { createErrorResult, formatProviderError, readErrorBodyText } from "../../utils/error.ts";
 import { isLocalStreamLifecycleError } from "@/shared/utils/circuitBreaker";
 import {
@@ -506,6 +507,7 @@ export async function runNonStreamingProviderLeg(
         // keyed on it must use that attempt's fence, not the invocation's original one.
         if (outcome.result.response && sanitized.response) {
           inheritCodexResponseFence(outcome.result.response, sanitized.response);
+          inheritLocalDevinSpawnFailure(outcome.result.response, sanitized.response);
         }
         return {
           kind: "error",
@@ -882,6 +884,7 @@ export async function runNonStreamingProviderLeg(
       upstreamErrorType,
       { passthrough: sourceFormat === FORMATS.CLAUDE }
     );
+    inheritLocalDevinSpawnFailure(providerResponse, errorResult.response);
     errorResult.rawMessage = message;
     errorResult.upstreamHeaders = providerResponse.headers;
     errorResult.upstreamErrorBody = parsedErrorBody;

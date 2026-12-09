@@ -32,6 +32,7 @@ import {
   containsModelUnavailableMessage,
   isCloudflareFingerprintRejection,
 } from "../errorClassifier.ts";
+import { isLocalDevinSpawnFailure } from "../../utils/localDevinSpawnFailure.ts";
 import { isLocalModelPolicyResponse } from "../resolvedModelAccess.ts";
 // #10334 — connection-scope predicate shared with the persistence layer
 // (markAccountUnavailable) so the same-request combo skip and the persisted
@@ -247,6 +248,10 @@ export function applyComboTargetExhaustion(
   // Local key policy is neither upstream credential failure nor provider exhaustion.
   if (isLocalModelPolicyResponse(result)) return { ...derived, providerExhausted: false };
   const provider = effectiveTarget.provider;
+  if (provider === "devin-cli" && isLocalDevinSpawnFailure(result)) {
+    sets.exhaustedProviders.add(provider);
+    return { ...derived, providerExhausted: true };
+  }
   const durableMark = effectiveTarget.connectionId
     ? ({
         scope: "connection",

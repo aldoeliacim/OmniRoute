@@ -63,6 +63,7 @@ import type { CompressionExclusions } from "@omniroute/open-sse/services/compres
 import { resolveComboConfig } from "@omniroute/open-sse/services/comboConfig.ts";
 import { injectHandoffIntoBody } from "@omniroute/open-sse/services/contextHandoff.ts";
 import { runWithTransientBackendRetry } from "@omniroute/open-sse/services/transientBackendRetry.ts";
+import { isLocalDevinSpawnFailure } from "@omniroute/open-sse/utils/localDevinSpawnFailure.ts";
 import { isMarkedLocalProcessPressureResponse } from "@omniroute/open-sse/utils/localPressureResponse.ts";
 import {
   HTTP_STATUS,
@@ -2596,6 +2597,9 @@ async function handleSingleModelChat(
         return withSelectedConnectionHeader(result.response, credentials.connectionId);
       }
 
+      if (isLocalDevinSpawnFailure(result.response)) {
+        return withSelectedConnectionHeader(result.response, credentials.connectionId);
+      }
       // A trusted caller's deadline must not cool a shared connection.
       // A shorter *preferred* deadline may perform one in-request sibling hop,
       // without recording a connection failure or evicting session affinity.

@@ -14,6 +14,7 @@
  */
 import { sanitizeErrorMessage } from "../../utils/error.ts";
 import { inheritEmptyTurnPolicy } from "../../utils/emptyTurnPolicy.ts";
+import { inheritLocalDevinSpawnFailure } from "../../utils/localDevinSpawnFailure.ts";
 import { inheritLocalProcessPressureResponse } from "../../utils/localPressureResponse.ts";
 import { inheritNoReplayResponse } from "../../utils/noReplayResponse.ts";
 import { inheritProviderProbeResponse } from "../../../src/shared/utils/providerProbeResult.ts";
@@ -127,7 +128,7 @@ export async function recordRuntimeUnitFailure(
 }
 
 function inheritResponseMarkers(source: Response, target: Response): Response {
-  return inheritTrustedLocalRateLimitResponse(
+  return inheritLocalDevinSpawnFailure(source, inheritTrustedLocalRateLimitResponse(
     source,
     inheritLocalProcessPressureResponse(
       source,
@@ -136,7 +137,7 @@ function inheritResponseMarkers(source: Response, target: Response): Response {
         inheritEmptyTurnPolicy(source, inheritProviderProbeResponse(source, target))
       )
     )
-  );
+  ));
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
