@@ -101,6 +101,7 @@ import { dispatchChatWithAffinityEviction } from "./chatDispatch";
 import { getCachedSettings, getCombosCacheVersion } from "@/lib/db/readCache";
 import { isManagedComboUnsupported } from "./chat/managedComboSupport.ts";
 import * as muse from "./chat/museOwnership.ts";
+import { MUSE_SUBSCRIPTION_ENTITLEMENT_CODE } from "@omniroute/open-sse/utils/museSubscriptionEntitlement.ts";
 import { comboCheckProvider, ghComboGate } from "./chat/githubLiveCatalogFilter.ts";
 import { markEmergencyFallback } from "./emergencyFallbackHeader.ts";
 import { resolveEmergencyFallbackDecision } from "./emergencyFallbackHeader.ts";
@@ -2423,6 +2424,10 @@ async function handleSingleModelChat(
           );
           continue;
         }
+        return withSelectedConnectionHeader(result.response, credentials.connectionId);
+      }
+      if (provider === "muse-code" && result.errorCode === MUSE_SUBSCRIPTION_ENTITLEMENT_CODE) {
+        releaseOAuthSession();
         return withSelectedConnectionHeader(result.response, credentials.connectionId);
       }
       // Never let generic account fallback or affinity eviction move a Muse caller.

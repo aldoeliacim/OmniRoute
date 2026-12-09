@@ -32,6 +32,7 @@ import { isTransientCodexCapacity429 } from "../../services/codexAccount/capacit
 import { readResponseTextWithinCap } from "../../utils/responseBodyCap.ts";
 
 export interface ChatCoreExecutorResult {
+  _museSubscriptionEntitlement?: boolean;
   response: Response;
   upstreamHttpSelection?: HttpAttemptSelection | null;
   url: string;
@@ -436,6 +437,10 @@ export async function runProviderExecutionPipeline(
         currentConnectionId(connection),
         target.provider
       );
+    }
+
+    if (target.provider === "muse-code" && attempt._museSubscriptionEntitlement) {
+      return toOutcome(attempt, wire.currentModel, currentConnectionId(connection), target.provider);
     }
 
     // Teach the runtime limiter BEFORE any recovery branch rotates or retries:

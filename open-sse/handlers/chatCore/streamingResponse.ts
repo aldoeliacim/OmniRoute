@@ -220,6 +220,7 @@ export async function runStreamingResponse(deps: StreamingDeps) {
   translatedBody = deps.translatedBody;
   // #3229: diagnostic of the response `providerResponse` holds; replacing it must replace this.
   let upstreamHttpSelection: HttpAttemptSelection | null = null;
+  let museSubscriptionEntitlement = false;
   let upstreamDiagnostic: Record<string, unknown> | undefined;
   const rejection: HttpAttemptRejectionSlot = { selection: null };
   try {
@@ -330,6 +331,8 @@ export async function runStreamingResponse(deps: StreamingDeps) {
     upstreamDiagnostic = pipelineOutcome.upstreamDiagnostic;
     upstreamHttpSelection = pipelineOutcome.upstreamHttpSelection ?? null;
     if (pipelineOutcome.kind === "error") {
+      museSubscriptionEntitlement =
+        provider === "muse-code" && pipelineOutcome.result.errorCode === "muse_subscription_client_only";
       providerResponse = pipelineOutcome.result.response;
       const lastRequest = providerRequestCapture.latest();
       providerUrl = lastRequest?.url;
@@ -667,6 +670,7 @@ export async function runStreamingResponse(deps: StreamingDeps) {
   // deactivation on refresh failure (#9817). The 401/403 then flows into
   // the normal providerFailure classification (record-only in probe mode).
   if (
+    !museSubscriptionEntitlement &&
     (providerResponse.status === HTTP_STATUS.UNAUTHORIZED ||
       providerResponse.status === HTTP_STATUS.FORBIDDEN) &&
     !hadStreamOptions && // Skip refresh if failure may be from stream_options removal, not auth

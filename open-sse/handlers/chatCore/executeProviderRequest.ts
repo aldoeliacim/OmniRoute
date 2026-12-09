@@ -67,6 +67,7 @@ import {
 } from "@/lib/resilience/settings";
 import { updatePendingScope, type PendingRequestScope } from "@/lib/usage/pendingRequestScope";
 import { shouldIsolateProbeFailures } from "@/shared/utils/probeOrigin";
+import { projectMuseSubscriptionEntitlement } from "../../utils/museSubscriptionEntitlement.ts";
 import { resolveProviderId } from "@/shared/constants/providers";
 import { buildContinuationLogHooks } from "./recoveryTraceLogging.ts";
 import { formatStreamRecoveryRetryWarning } from "./streamErrorResult.ts";
@@ -74,6 +75,7 @@ import { injectSystemPromptPostTranslation } from "../../services/systemPrompt.t
 import type { ToolDisclosureConfig } from "../../utils/toolDisclosure.ts";
 
 export type ChatCoreExecutorResult = {
+  _museSubscriptionEntitlement?: boolean;
   upstreamHttpSelection?: HttpAttemptSelection | null;
   response: Response;
   url?: string;
@@ -383,6 +385,7 @@ export async function executeProviderRequest(
               }
             );
             const res = normalizeExecutorResult(rawExecutorResult);
+            let museSubscriptionEntitlement = false;
             res.response = markEmptyTurnExecution(res.response, res.url, execCreds);
             trace("post_executor", { status: res?.response?.status });
 
@@ -442,6 +445,18 @@ export async function executeProviderRequest(
               stage: "provider_response_started",
             });
 
+            if (stream && provider === "muse-code" && res.response.status === 403) {
+              const text = await readResponseTextWithinCap(res.response.clone()).catch(() => "");
+              const projected = projectMuseSubscriptionEntitlement(provider, 403, text);
+              if (projected !== null) {
+                museSubscriptionEntitlement = true;
+                res.response = new Response(projected, {
+                  status: 403,
+                  headers: { "content-type": "application/json" },
+                });
+              }
+            }
+
             if (
               stream &&
               (res.response.ok ||
@@ -449,6 +464,7 @@ export async function executeProviderRequest(
                 res.response.status === HTTP_STATUS.FORBIDDEN ||
                 res.response.status === HTTP_STATUS.RATE_LIMITED) &&
               executionConnectionId &&
+              !museSubscriptionEntitlement &&
               !(await shouldIsolateProbeFailures())
             ) {
               const failureDetail = res.response.ok
@@ -495,6 +511,7 @@ export async function executeProviderRequest(
                 releaseAccountSemaphore();
                 return {
                   ...res,
+                  _museSubscriptionEntitlement: museSubscriptionEntitlement,
                   _executionCredentials: execCreds,
                 };
               }
@@ -678,7 +695,7 @@ export async function executeProviderRequest(
 
       const statusText = rawResult.response.statusText;
       const headersObj = normalizeHeaders(rawResult.response.headers);
-      const responseHeaders = new Headers(headersObj);
+      let responseHeaders = new Headers(headersObj);
       stripStaleForwardingHeaders(responseHeaders);
       stripNextMiddlewareControlHeaders(responseHeaders);
       // The upstream headers (turn-state included) are about to be committed
@@ -702,9 +719,15 @@ export async function executeProviderRequest(
         if (rejection) rejection.selection = rawResult.upstreamHttpSelection ?? null;
         throw error;
       }
+      const entitlement = projectMuseSubscriptionEntitlement(provider, status, payload);
+      if (entitlement !== null) {
+        payload = entitlement;
+        responseHeaders = new Headers({ "content-type": "application/json" });
+      }
       // Use the exact execution credential selected for this request. Model capability
       // failures stay in routing telemetry; authoritative success only recovers this key.
       if (
+        entitlement === null &&
         rawResult._executionCredentials?.connectionId &&
         (rawResult._executionCredentials.apiKey || rawResult._executionCredentials.accessToken)
       ) {
@@ -723,6 +746,7 @@ export async function executeProviderRequest(
 
       return {
         ...rawResult,
+        _museSubscriptionEntitlement: entitlement !== null,
         response: inheritEmptyTurnPolicy(
           rawResult.response,
           new Response(payload, { status, statusText, headers: responseHeaders })
